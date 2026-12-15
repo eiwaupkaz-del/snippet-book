@@ -42,6 +42,7 @@ snippet-book:v5:meta = {
   revoked: [credId, …],  // removed passkeys (2.00.009+, also in backups)
   history: [{ at, device, browser, kind, how?, tag? }, …],  // 2.00.010+ backup (obk/bk) and open (open/view) history
   rev: integer           // 2.01.002+ update counter, +1 on every write
+  bk: { ct, ks, at }     // 2.03.000+ "backed up" mark (per device, never written to backup files)
 }
 ```
 
@@ -122,6 +123,20 @@ Backup file:
   - Each stash is identified by its ciphertext `ct` (unique because the IV is random) and carries the tab it came from (`tab`, random per page load) and a per-tab number (`seq`). Within one tab, newer means a higher `seq` (independent of the clock); across tabs, the time `at` is compared, and on a tie this tab's stash wins. Only the restored or discarded stash, and earlier stashes from the same tab, are deleted; stashes from other tabs are kept and offered later (2.01.009+, 2.01.010+).
   - In browsers without Web Locks, the stash is kept only inside the tab and never written to storage (2.01.011+).
 
+## Auto backup and the backup check (2.03.000+)
+
+- **The "not backed up" mark**: `bk` in `snippet-book:v5:meta` holds the ciphertext `ct` of the contents at the time of the last backup and a short fingerprint `ks` of the key information (`wraps` and `revoked`). If both the current `data.ct` and the current key fingerprint equal `bk.ct` and `bk.ks`, the data is backed up; otherwise it is not. It is written in the same single `setItem` as the data, so the mark and the data cannot get out of step. A vault without `bk` (made by an older version) counts as not backed up. Older versions keep the unknown `bk` as is; editing there changes `data.ct`, so after coming back to this version the data counts as not backed up.
+- **Auto backup**: desktop Chrome and Edge only (when `showDirectoryPicker` exists). The handle of the chosen folder is kept in IndexedDB (`snippet-book`, `kv`, `autoDir`); the browser decides about permission (after restarting Chrome it may ask again). The backup is written 1.5 seconds after saving, in the same format as a normal backup (with the `auth` MAC).
+  - File names: `name-auto-latest.enc.json` (always the latest) and `name-auto-YYYYMMDD.enc.json` (one per day). They differ from manual backups (`-obk-`), which are never overwritten.
+  - Before overwriting, the app reads the existing file. If it belongs to another vault (different `vaultId`), it writes to a name with the first 6 characters of this vault's `vaultId` added (`-auto-latest-XXXXXX`, `-auto-YYYYMMDD-XXXXXX`) instead. If it cannot be read, or the contents would become empty or drop sharply (by 3 or more cards, to fewer than half), it writes `-auto-aside-<date>-<time>` and shows a banner; the latest file is overwritten only when you press "Make the current contents the latest".
+  - Each write goes through `createWritable` (the old file stays intact until the write is closed) and is read back and compared afterwards. Writes are serialised across tabs (Web Locks) and have time limits.
+  - Old backups are never deleted automatically (`removeEntry` is not used).
+- **The backup check**: when the data is not backed up, a backup screen appears when you go back from Edit to Copy and after unlocking. It does not appear when the auto backup succeeded. Closing or cancelling the save or share sheet does not let you continue. Only when a backup fails does "I have read the warning — continue without a backup" appear (the data stays marked as not backed up).
+  - Key settings: "Stop (back up before continuing)" / "Banner only". The default is "Stop". The setting is per device (`snippet-book:v5:prefs`) and is not written to backup files (so it does not move to other devices, and the file format and MAC are unchanged). It cannot be changed while locked. The "not backed up" mark stays while it is off.
+  - Locking clears the backup screen too (`wipeScreen`), and an auto backup that finishes during or after locking does not change the mark.
+- **Asking the browser not to evict data**: `navigator.storage.persist()` is called once when the app opens; the result is shown in the key settings (the browser decides whether to grant it).
+- The auto backup writes only to the folder on your device that you chose. Nothing is sent over the network (the CSP's `connect-src 'none'` is unchanged).
+
 ## Screen language (2.02.000+)
 
 - On-screen text is chosen with `L(japanese, english)` at the moment it is shown, so switching takes effect immediately. HTML elements keep their Japanese text and look up the English text in a fixed table (`EN_HTML`) by their `data-i` key. Only those fixed strings or the original Japanese are inserted — never file or user content.
@@ -133,7 +148,7 @@ Backup file:
 
 - Served from `https://snippet.eiwa-up.jp/`. The nginx configuration is [`deploy/snippet.conf`](../deploy/snippet.conf).
 - The CSP is `default-src 'none'`, `script-src 'sha256-…'` (the hash of the single inline script), `style-src 'unsafe-inline'`, `font-src 'self'`, `img-src 'self' data:`, `connect-src 'none'`, `frame-ancestors 'none'`, and so on.
-  - Whenever the script changes, the CSP hash is updated too (`tests/test-v2200.mjs` checks that they match).
+  - Whenever the script changes, the CSP hash is updated too (`tests/test-v2300.mjs` checks that they match).
   - Inline styles are allowed (used for the look of on-screen elements).
 - Since 2.00.003 the font (IBM Plex Mono) is also served from the same site (`fonts/`). Nothing is loaded from other sites. Japanese text uses the fonts installed on the device.
 - A CSP does not stop following links or navigating away. Because "no traffic at all" cannot be claimed, we say "there is no mechanism that sends your entries out".

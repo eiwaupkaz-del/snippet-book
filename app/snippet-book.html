@@ -215,6 +215,7 @@
   }
   /* ---------- V2: passkey / recovery key ---------- */
   .btn-big { font-size:13px; padding:9px 16px; }
+  .gate-btn { white-space:normal; text-align:left; }   /* V2.03.000〜 関門のボタン（長い言葉はスマホで折り返す） */
   .rk-box { border:1px dashed var(--rule); border-radius:2px; padding:10px 12px; margin:12px 0 10px; background:var(--paper); }
   .rk-box .lock-field { margin-bottom:8px; letter-spacing:.04em; }
   .pk-list { list-style:none; margin:4px 0 0; padding:0; }
@@ -368,6 +369,7 @@
   <div class="backup-banner" id="backupBanner">
     <span class="msg" id="backupMsg"></span>
     <button data-i="backupNow" id="backupNow">今すぐバックアップ</button>
+    <button data-i="autoSetup" class="hidden" id="autoSetup">自動バックアップのフォルダを選ぶ</button>
   </div>
 
   <div class="cards" id="cards"></div>
@@ -426,6 +428,24 @@
   </div>
 </div>
 
+<!-- V2.03.000〜 まだバックアップしていない変更があるときの関門（保存先を選ぶ画面・共有の画面は、この上に出る） -->
+<div class="overlay hidden" id="bkGateOverlay">
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="bkGateTitle">
+    <h2 id="bkGateTitle"></h2>
+    <p class="dlg-note" id="bkGateSub" style="margin:8px 0 12px;"></p>
+    <div class="lock-row">
+      <button class="btn btn-primary gate-btn" id="bkGateAuto"></button>
+      <button class="btn gate-btn" id="bkGateFile"></button>
+    </div>
+    <p class="dlg-note" id="bkGateNote" style="margin:10px 0 0;"></p>
+    <p class="lock-err" id="bkGateErr"></p>
+    <div class="lock-row" style="justify-content:flex-end;margin-top:8px;">
+      <button class="btn btn-quiet gate-btn hidden" id="bkGateSkip"></button>
+      <button class="btn btn-quiet gate-btn" id="bkGateBack"></button>
+    </div>
+  </div>
+</div>
+
 <!-- V2.01.001〜 iPhone・iPad：保存先を選ぶ（共有シート） -->
 <div class="overlay hidden" id="shareOverlay">
   <div class="dialog">
@@ -474,6 +494,24 @@
     <input type="file" id="checkBkFile" accept="application/json,.json,.enc.json" hidden>
     <p class="dlg-note" id="checkBkOut" style="margin:0 0 6px;"></p>
     <p data-i="histNote" class="dlg-note" style="margin:0 0 14px;">バックアップを書き出すたび・開くたびに、端末の名前・ブラウザ・日時を残します（ブラウザからはパソコンの名前を読めないので、名前はここで付けてください。空なら Mac・Windows などと出ます）。履歴はバックアップに暗号化して入り、改ざんを見分ける印で守られます。ファイル名の最後の10文字（-obk- のあと）は、ファイルの中身の SHA-256 を、復元キーかパスキーで開ける鍵で印にしたものです。開くときに合わなければ「このファイルは改ざんの恐れがあります」と出ます。</p>
+    <div data-i="autoHead" class="restore-head">自動バックアップ（パソコンの Chrome・Edge）</div>
+    <p class="dlg-note" id="autoBkStatus" style="margin:0 0 8px;white-space:pre-line;"></p>
+    <div class="lock-row" id="autoBkRow" style="margin-bottom:14px;">
+      <button data-i="autoBkPick" class="btn" id="autoBkPick">フォルダを選ぶ</button>
+      <button data-i="autoBkOff" class="btn btn-quiet" id="autoBkOff">自動をやめる</button>
+    </div>
+    <div class="lock-row" style="margin-bottom:6px;">
+      <label data-i="gateLabel" for="bkGateSel" style="font-size:11.5px;">バックアップしていない変更があるとき</label>
+      <select class="data-name" id="bkGateSel" style="width:auto;">
+        <option value="on" data-i="gateOn">止める（バックアップしてから進む）</option><option value="off" data-i="gateOff">帯で知らせるだけ</option>
+      </select>
+    </div>
+    <p data-i="gateNote" class="dlg-note" style="margin:0 0 14px;">「止める」のときは、編集からコピーに戻るときと開いたときに、バックアップするまで先へ進めません（この端末だけの設定）。「帯で知らせるだけ」にしても、自動バックアップは続けます。</p>
+    <div data-i="persistHead" class="restore-head">ブラウザーに、このデータを消さないよう頼む</div>
+    <p class="dlg-note" id="persistStatus" style="margin:0 0 8px;"></p>
+    <div class="lock-row" style="margin-bottom:14px;">
+      <button data-i="persistAsk" class="btn" id="persistAsk">もう一度頼む</button>
+    </div>
     <div data-i="prefsHead" class="restore-head">自動ロックとクリップボード（この端末だけの設定）</div>
     <div class="lock-row" style="margin-bottom:6px;">
       <label data-i="autoLockLabel" for="autoLockSel" style="font-size:11.5px;">何もしないとロック</label>
@@ -555,7 +593,7 @@
      ファイル本体を変更したら版番号を上げ、公式サイトの
      「バージョン ⇄ ハッシュ」対応表も更新すること。
      ========================================================= */
-  const APP_VERSION = 'V2.02.000';
+  const APP_VERSION = 'V2.03.000';
 
   /* =========================================================
      V2.02.000〜 表示の言葉（日本語 / English）
@@ -895,13 +933,12 @@
     return {
       autoLockMin: AUTO_LOCK_CHOICES.includes(p.autoLockMin) ? p.autoLockMin : 5,
       clipClearSec: CLIP_CLEAR_CHOICES.includes(p.clipClearSec) ? p.clipClearSec : 30,
+      bkGate: p.bkGate === 'off' ? 'off' : 'on',   // V2.03.000〜 バックアップの関門（はじめは「止める」・本人が切れる）
     };
   }
   function savePrefs(p) { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch {} }
   let prefs = loadPrefs();
   const BACKUP_STALE_DAYS = 3;      // 何日バックアップしないと促すか
-  let dirtySinceBackup = false;     // 前回バックアップ以降に変更があったか
-
   function uid() { return Math.random().toString(36).slice(2, 10); }
 
   const SEED = () => ({   // V2.02.000〜 作るときの言葉で
@@ -1057,6 +1094,7 @@
     add: 'Add',
     addSecret: 'Add ID/password',
     backupNow: 'Back up now',
+    autoSetup: 'Choose a folder for auto backup',
     exportEnc: 'Export all, encrypted',
     exportEncTitle: 'Back up all sets, encrypted',
     importBtn: 'Import',
@@ -1093,6 +1131,15 @@
     devName: 'Name of this device',
     checkBkBtn: 'Check a backup file',
     histNote: 'Each time you export a backup or open the data, the device name, browser and date are recorded (a browser cannot read the name of your computer, so set a name here; if it is empty, Mac, Windows, etc. is shown). The history goes into backups encrypted and is protected by the tamper check. The last 10 characters of the file name (after -obk-) are a tag made from the SHA-256 of the file, with a key that only your recovery key or passkey can open. If it does not match when opening, "This file may have been tampered with" is shown.',
+    autoHead: 'Auto backup (Chrome and Edge on a computer)',
+    autoBkPick: 'Choose a folder',
+    autoBkOff: 'Stop auto backup',
+    gateLabel: 'When there are changes not backed up',
+    gateOn: 'Stop (back up before continuing)',
+    gateOff: 'Only show the banner',
+    gateNote: 'With "Stop", when you go from Edit back to Copy and when you open the app, you cannot continue until you back up (a setting for this device only). With "Only show the banner", auto backup still continues.',
+    persistHead: 'Ask the browser not to delete this data',
+    persistAsk: 'Ask again',
     prefsHead: 'Auto-lock and clipboard (settings for this device only)',
     autoLockLabel: 'Lock after no activity for',
     min1: '1 min', min5: '5 min', min15: '15 min', min30: '30 min', never: 'Never',
@@ -1146,6 +1193,7 @@
       render();
       if (!viewOnly) updateBackupBanner();
       if (!$('keysOverlay').classList.contains('hidden')) renderKeys();
+      if (gateCloser) gateFill();   // V2.03.000〜 バックアップの関門
     }
   }
   document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => setLang(b.dataset.lang)));
@@ -1170,11 +1218,16 @@
   function storedRev() {
     return store.get(META5_KEY).then(r => { const c = r && r.value ? JSON.parse(r.value) : null; return c && Number.isInteger(c.rev) ? c.rev : 0; }, () => 0);
   }
-  function writeVault(make, onWritten) {
+  /* V2.03.000〜 金庫の項目が（読める形かどうかにかかわらず）端末にあるか。
+     起動画面から新しく作るときは、読めない形の保存が残っていても上書きしない（読めないデータを上書きしない決まり・V2.00.008〜） */
+  function storedAny() { return store.get(META5_KEY).then(r => !!(r && r.value), () => false); }
+  const KEEP_MSG = () => L('この端末には、読めない形の保存が残っています。消してしまわないように、上書きしませんでした（手を付けていません）。「📄 ファイルを読み込むだけ」で、バックアップの中身は見られます', 'This device has saved data in a form that cannot be read. To avoid destroying it, nothing was overwritten (it was not touched). You can still view a backup with "📄 Just read a file"');
+  function writeVault(make, onWritten, opt) {
     const run = async () => {
       const next = typeof make === 'function' ? make() : make;
       if (!next) return null;
       const want = Number.isInteger(next.rev) ? next.rev : 0;
+      if (opt && opt.fresh && (await storedAny())) throw new Error(KEEP_MSG());   // V2.03.000〜
       if ((await storedRev()) !== want) throw new Error(STALE_MSG());
       const out = { ...next, rev: want + 1 };
       try { await store.set(META5_KEY, JSON.stringify(out)); }
@@ -1211,7 +1264,7 @@
   }
   /* V2.00.010〜 履歴（いつ・どの端末・どのブラウザで）。kind：obk 上書き用バックアップ / bk バックアップ / open 開いた / view 閲覧専用で開いた
      金庫には平文で、バックアップには暗号化して入れる（印で守られる）。同じ金庫の本物のファイルを読んだら合わせる */
-  const HIST_KINDS = ['obk','bk','open','view'];
+  const HIST_KINDS = ['obk','bk','open','view','auto'];   // V2.03.000〜 auto 自動バックアップ（ファイルの中の行だけ。前の版は読み飛ばす）
   const HIST_MAX = { backup: 100, open: 200 };
   const DEVNAME_KEY = 'snippet-book:device-name';   // この端末の名前（人が付ける。秘密ではない）
   function deviceName() { try { return (localStorage.getItem(DEVNAME_KEY) || '').trim().slice(0, 30); } catch { return ''; } }
@@ -1224,7 +1277,7 @@
       : /(Chrome|CriOS)\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : L('ブラウザ', 'browser');
   }
   function histEntry(kind, how) { return { at: Date.now(), device: deviceName() || deviceOS(), browser: deviceBrowser(), kind, ...(how ? { how } : {}) }; }
-  const isBackupKind = k => k === 'obk' || k === 'bk';
+  const isBackupKind = k => k === 'obk' || k === 'bk' || k === 'auto';
   function mergeHistory(a, b) {
     // V2.01.008〜 未来の日付（1日より先）は入れない（本物の履歴を上限から押し出させない・自己点検 A）
     const ok = h => h && typeof h === 'object' && Number.isFinite(h.at) && h.at <= Date.now() + 86400000 && typeof h.device === 'string' && typeof h.browser === 'string';
@@ -1294,7 +1347,7 @@
   function histText(h) {
     return histDate(h.at) + L(`　${h.device} の ${h.browser}`, `  ${h.browser} on ${h.device}`);
   }
-  const HIST_WORD = () => ({ obk:L('上書き用バックアップ', 'Overwrite backup'), bk:L('バックアップ', 'Backup'), open:L('開いた', 'Opened'), view:L('閲覧専用で開いた', 'Opened view-only') });
+  const HIST_WORD = () => ({ obk:L('上書き用バックアップ', 'Overwrite backup'), bk:L('バックアップ', 'Backup'), open:L('開いた', 'Opened'), view:L('閲覧専用で開いた', 'Opened view-only'), auto:L('自動バックアップ', 'Auto backup') });
   function histWhat(h) { return HIST_WORD()[h.kind] + (h.how === 'pk' ? L('（パスキー）', ' (passkey)') : h.how === 'rk' ? L('（復元キー）', ' (recovery key)') : ''); }
   function fileOrigin(r) {
     if (!r || r.auth !== 'ok') return '';
@@ -1302,8 +1355,12 @@
     return last ? L(`（${histText(last)} で書き出したもの・改ざんの印が合いました）`, `(exported ${histText(last)}; the tamper check passed)`) : L('（改ざんの印が合いました）', ' (the tamper check passed)');
   }
   // 計算（暗号化）をすませてから、1回で書き、書けたら vault・鍵・本体を切りかえる。ep を渡すと、ロックされていたら書かずに false
-  async function commitVault(meta, dk, content, ep) {
+  /* V2.03.000〜 opts.backedUp：中身がバックアップと同じ（バックアップから戻した・見本だけの新しい金庫）なら「済み」の印で書く。
+     それ以外（鍵をすべて作り直す・前の形からの引っ越しなど）は印を付けない（＝まだ） */
+  async function commitVault(meta, dk, content, ep, opts) {
     const seq = editSeq;   // V2.01.003〜 この番号までの編集は、content に入っている（または content で置きかえる）
+    const backedUp = !!(opts && opts.backedUp);
+    const fresh = !vault;   // V2.03.000〜 この端末にまだ金庫が無いと読んだ（起動画面から作る）→ 何か残っていたら上書きしない
     const key = await importDK(dk);
     const blob = await encryptJSON(key, content);
     if (ep !== undefined && lockedSince(ep)) return false;
@@ -1313,13 +1370,15 @@
       const next = { version:5, vaultId: meta.vaultId, wraps: meta.wraps, data: blob, rev: vault ? (vault.rev || 0) : 0 };   // V2.01.002〜 いまの保存の上に書く
       if (Array.isArray(meta.revoked) && meta.revoked.length) next.revoked = meta.revoked;   // V2.00.009〜 外したパスキーの印も引き継ぐ
       if (Array.isArray(meta.history) && meta.history.length) next.history = meta.history;   // V2.00.010〜 バックアップの履歴も引き継ぐ
+      if (backedUp) next.bk = { ct: blob.ct, ks: keySig(next), at: Date.now() };   // V2.03.000〜
       return next;
     }, () => {
       // 書けた直後に、await をはさまずに鍵と本体を切りかえる（vault は writeVault が切りかえる）
       if (dkRaw && dkRaw !== dk) dkRaw.fill(0);
       dkRaw = dk; cryptoKey = key; book = content;
       if (seq > savedSeq) savedSeq = seq;
-    });
+      writtenSeq = editSeq; bkMem = null;   // V2.03.000〜 端末の本体は、いまの中身（book を content に置きかえた）
+    }, { fresh });
     return ok;
   }
   async function openSession(dk) {
@@ -1356,7 +1415,9 @@
     } else {
       vault = null;
       showCard(setupCard);
+      if (await storedAny()) $('setupErr').textContent = KEEP_MSG();   // V2.03.000〜 読めない形の保存が残っている（上書きしない）
     }
+    autoLoading = autoLoad();   // V2.03.000〜 自動バックアップのフォルダを読み出す（IndexedDB）
   }
 
   // V2.02.000〜 言葉を切りかえたときにも入れ直す
@@ -1520,9 +1581,10 @@
     try { await addPasskey(); }
     catch (e) { if (!lockedSince(ep)) { setStatus(passkeyErrText(e), true); showToast(L('パスキーを登録できませんでした', 'Could not register the passkey'), true); } }
   }
+  /* V2.03.000〜 印は金庫の中（鍵の情報の目じるしが変わった・本体が変わった）。ここでは知らせと自動バックアップだけ */
   function markNeedsBackup() {
-    dirtySinceBackup = true;
     updateBackupBanner();
+    scheduleAuto();
   }
 
   /* ---------- はじめて作る ---------- */
@@ -1582,7 +1644,7 @@
           return;
         }
         const meta = { vaultId:data.vaultId, wraps:data.wraps, revoked: Array.isArray(data.revoked) ? data.revoked.filter(x => typeof x === 'string') : undefined, history: r.history };
-        await commitVault(meta, dk, limitBook(normalize(toBook(content, file.name))));   // V2.00.008〜 1回で書く
+        await commitVault(meta, dk, limitBook(normalize(toBook(content, file.name))), undefined, { backedUp: true });   // V2.00.008〜 1回で書く・V2.03.000〜 バックアップと同じ中身なので「済み」
         errEl.textContent = '';
         enterApp();
         setStatus(L('バックアップから始めました', 'Started from the backup') + fileOrigin(r));
@@ -1672,7 +1734,7 @@
       }
       if (useDk !== dk) dk.fill(0);
       if (restored && typeof restored === 'object' && !Array.isArray(restored) && !restored.name) restored.name = asText(wrapper.name) || 'snippet-book';
-      try { await commitVault(useVault, useDk, limitBook(normalize(toBook(restored, pendingRestore.fname)))); }   // V2.00.008〜 1回で書く（上書き）
+      try { await commitVault(useVault, useDk, limitBook(normalize(toBook(restored, pendingRestore.fname))), undefined, { backedUp: true }); }   // V2.00.008〜 1回で書く（上書き）・V2.03.000〜 バックアップと同じ中身なので「済み」
       catch (e) { useDk.fill(0); errEl.textContent = e.message; return; }   // V2.01.008〜 同じ金庫のとき（useDk が dk）も鍵を消す（自己点検 I）
       clearRestore();
       enterApp();
@@ -1686,6 +1748,7 @@
     const fresh = await loadJSON(META5_KEY);   // V2.01.002〜 ロック画面のあいだに、ほかのタブが書いたかもしれないので読み直す
     if (fresh && fresh.version === 5 && Array.isArray(fresh.wraps)) vault = fresh;
     const blob = await readDataBlob(vault);
+    writtenSeq = editSeq; bkMem = null; uiSeqs.clear();   // V2.03.000〜 端末の本体を読んだ（このタブの中のバックアップの印は持ちこさない）
     if (!blob) {
       book = normalize(SEED()); savedSeq = editSeq;   // まだ本体が無い（作りかけ）。書くのは、編集したとき
     } else {
@@ -1700,7 +1763,8 @@
     }
     enterApp();
     noteHistory('open', how);   // V2.00.010〜 開いた履歴
-    offerUnsaved();             // V2.01.002〜 ロックの前に保存できなかった変更を戻すか聞く
+    const asked = offerUnsaved();   // V2.01.002〜 ロックの前に保存できなかった変更を戻すか聞く
+    asked.catch(() => {}).then(() => openBackupCheck());   // V2.03.000〜 そのあと、前回の変更がまだバックアップされていなければ求める（決定 3）
   }
 
   /* V2.01.002〜 ロックの前に保存できなかった編集を、鍵（DK）で暗号化して残す。
@@ -1960,6 +2024,7 @@
       ul.appendChild(li);
     });
     renderHistory();
+    renderAutoKeys();   // V2.03.000〜 自動バックアップ・ブラウザーに消さないよう頼む
     $('addPasskeyBtn').disabled = !passkeyBase;
     $('keysErr').textContent = passkeyBase ? '' : L('この開き方（アドレス）ではパスキーを登録できません。https のアドレスで開いてください。', 'Passkeys cannot be registered at this address. Please open the app from its https address.');
   }
@@ -2025,6 +2090,7 @@
         r.auth === 'ok' ? L('○ 中身と鍵の情報：改ざんの印が合いました', '○ Contents and key information: the tamper check passed')
           : r.auth === 'none' ? L('△ 中身は本物ですが、V2.00.009 までのファイルなので、鍵の情報（パスキーの一覧など）は確かめられません', '△ The contents are genuine, but the file is from V2.00.009 or earlier, so the key information (passkey list, etc.) cannot be checked')
           : L('× このファイルは改ざんの恐れがあります（中身か鍵の情報が書きかえられています）', '× This file may have been tampered with (its contents or key information were modified)'),
+        r.name === null && /-auto-/.test(file.name) ? L('－ ファイル名の印：自動バックアップのファイルには付けていません（中身の印で確かめます）', '– File-name tag: auto-backup files have none (the contents are checked by the tamper check)') :
         r.name === true ? L('○ ファイル名の印：合いました', '○ File-name tag: matches') : r.name === false ? L('× このファイルは改ざんの恐れがあります（ファイル名の印が中身と合いません）', '× This file may have been tampered with (the file-name tag does not match the contents)') : L('－ ファイル名の印：ありません（V2.00.009 までのファイルか、名前が変えられています）', '– File-name tag: none (a file from V2.00.009 or earlier, or the name was changed)'),
       ];
       const last = r.history.filter(h => isBackupKind(h.kind)).pop();
@@ -2161,6 +2227,7 @@
     }
     document.getElementById('backupBanner').classList.remove('show');
     if (!viewOnly) updateBackupBanner();
+    if (!viewOnly) askPersist();   // V2.03.000〜 ブラウザーに、このデータを消さないよう頼む（決定 6）
     render();
     setStatus(viewOnly ? L('読み込みました（保存はされません）', 'Loaded (nothing is saved)') : L('ロックを解除しました', 'Unlocked'));
   }
@@ -2239,7 +2306,11 @@
     if (rkCloser) rkCloser(false);
     if (openCloser) openCloser(null);
     if (shareCloser) shareCloser({ how:'cancelled' });   // V2.01.001〜 保存先を選ぶ画面も閉じる（保存しない）
-    ['keysOverlay','openOverlay','rkOverlay','sendOverlay','exitOverlay','shareOverlay'].forEach(id => document.getElementById(id).classList.add('hidden'));
+    if (gateCloser) gateCloser('stay');   // V2.03.000〜 バックアップの関門も閉じる（進めない）
+    clearTimeout(autoTimer); autoTimer = null; autoAllowShrink = false;   // V2.03.000〜 自動バックアップの予約を消す（動いている分は待たない・印は変えない）
+    bkMem = null;   // V2.03.000〜 このタブの中の「済み」は持ちこさない（端末の印は金庫に残っている）
+    ['bkGateOverlay','keysOverlay','openOverlay','rkOverlay','sendOverlay','exitOverlay','shareOverlay'].forEach(id => document.getElementById(id).classList.add('hidden'));
+    ['bkGateTitle','bkGateSub','bkGateNote','bkGateErr','autoBkStatus'].forEach(id => { $(id).textContent = ''; });   // V2.03.000〜（フォルダの名前なども消す）
     $('sendPw').textContent = '—'; $('sendFileName').textContent = '—';
     $('exitFileName').textContent = '—';
     $('rkCode').textContent = '—'; $('rkConfirm').value = ''; $('rkErr').textContent = '';
@@ -2282,6 +2353,18 @@
   $('autoLockSel').value = String(prefs.autoLockMin);
   $('clipClearSel').value = String(prefs.clipClearSec);
   $('autoLockSel').addEventListener('change', e => { prefs.autoLockMin = parseInt(e.target.value, 10); savePrefs(prefs); lastActivity = Date.now(); });
+  $('bkGateSel').value = prefs.bkGate;   // V2.03.000〜
+  $('bkGateSel').addEventListener('change', e => {
+    const want = e.target.value === 'off' ? 'off' : 'on';
+    e.target.value = prefs.bkGate;   // 確かめが済むまでは前のまま
+    if (!cryptoKey || lockingNow || appEl.classList.contains('hidden')) return;   // ロック中・ロックの途中は切りかえない
+    const ep = lockEpoch;
+    if (want === 'off' && !askConfirm(L('バックアップの関門を切りますか？\n\nまだバックアップしていない変更があっても、帯で知らせるだけで、コピーに戻れる・開けるようになります。自動バックアップは続けます。', 'Turn off the backup check?\n\nEven with changes that are not backed up, you will only see the banner and can go back to Copy or open the app. Auto backup continues.'))) return;
+    if (lockedSince(ep)) return;   // 確かめの間にロックされた → 変えない
+    // 「まだ」の印は金庫の中にあり、スイッチでは変えない（切っても残る。入りに戻せば、次にコピーに戻るときと次に開いたときに関門が出る）
+    prefs.bkGate = want; savePrefs(prefs); e.target.value = want;
+    updateBackupBanner();
+  });
   $('clipClearSel').addEventListener('change', e => { prefs.clipClearSec = parseInt(e.target.value, 10); savePrefs(prefs); if (!prefs.clipClearSec) { clipClearAt = 0; clearTimeout(clipClearTimer); } });
 
   /* ---------- view-only navigation ---------- */
@@ -2373,6 +2456,35 @@
      暗号化のあいだに鍵か金庫が変わっていたら、古い鍵の暗号文は書かない（新しい鍵でもう一度）。
      前の版は、鍵をすべて作り直したあとに古い保存が終わると、新しい金庫を古い金庫の情報で上書きした */
   let persistChain = Promise.resolve();
+  /* V2.03.000〜 「まだバックアップしていない」の印（依頼 SNIPPET-AUTOBACKUP・決定 3）。ふだんの保存（doPersist）が使うので、ここに置く。
+     V2.02.000 までは、メモリの中の真偽値 dirtySinceBackup だけだったので、開き直す・再起動すると忘れ、
+     10個登録した直後に再起動して端末の保存が消えると、バックアップの無い変更がすべて無くなった。
+     いまは金庫（snippet-book:v5:meta）の中に、データと同じ1回の書きこみで残す：
+       bk: { ct, ks, at }  … バックアップしたときの本体の暗号文 ct・鍵の情報（パスキー・復元キー・外した印）の目じるし ks・時刻 at
+     いまの本体 data.ct と bk.ct が同じで、いまの鍵の情報の目じるしも ks と同じなら「済み」。
+     パスキーを足す・外す・復元キーを作り直すと目じるしが変わるので「まだ」にもどる（その書きこみの形は前の版のまま）。
+     bk が無い金庫（前の版）は「まだ」とみなす。前の版は bk を読み飛ばす（データはそのまま見える） */
+  /* 中身の変わり目は、編集番号 editSeq で見る。セットのタブを切りかえただけの番号は uiSeqs に入れ、中身の変更に数えない。
+     （退避 stashUnsaved は savedSeq を進めるので、端末の金庫に書けた番号は writtenSeq に別に持つ） */
+  let writtenSeq = 0;      // 端末の金庫の本体に入っている編集番号（このタブ）
+  const uiSeqs = new Set();   // セットのタブを切りかえただけの編集番号
+  let bkMem = null;        // このタブでバックアップできた中身 { seq, ks }（端末に印を書けなかったときも、このタブの中では済み）
+  // from より後、to までの編集が、すべてタブの切りかえだけか（中身は同じか）
+  function onlyUi(from, to) {
+    if (to - from > uiSeqs.size) return false;
+    for (let k = from + 1; k <= to; k++) if (!uiSeqs.has(k)) return false;
+    return true;
+  }
+  // 鍵の情報（wraps と外した印 revoked）の目じるし。秘密ではない（どちらも金庫にそのまま入っている）。短くするため FNV-1a で縮める
+  function keySig(v) {
+    const t = JSON.stringify([(v && v.wraps) || [], (v && v.revoked) || []]);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(36) + '.' + t.length.toString(36);
+  }
+  function vaultBacked(v) {
+    return !!(v && v.data && v.bk && typeof v.bk.ct === 'string' && v.bk.ct === v.data.ct && v.bk.ks === keySig(v));
+  }
   /* V2.01.003〜 編集番号：編集するたびに editSeq を1ふやし、保存できたら「どの番号までを保存したか」を savedSeq に覚える。
      前の版は「保存できていない」を真偽値で持っていたので、保存の途中で編集すると、古い保存が終わったときに
      あとの編集まで「保存済み」にしてしまい、すぐロックすると、あとの編集が消えた（チャッピーさんの再点検） */
@@ -2394,14 +2506,15 @@
     try {
       await writeVault(() => {
         if (!vault || vault.vaultId !== vid || cryptoKey !== key) { moved = true; return null; }
+        // V2.03.000〜 中身が変わっていない（セットのタブを切りかえただけ）なら、「済み」の印もこの本体に合わせる（同じ1回の書きこみ）
+        if (vaultBacked(vault) && onlyUi(writtenSeq, seq)) return { ...vault, data: blob, bk: { ...vault.bk, ct: blob.ct } };
         return { ...vault, data: blob };
-      }, () => { if (seq > savedSeq) savedSeq = seq; });
+      }, () => { if (seq > savedSeq) savedSeq = seq; if (seq > writtenSeq) writtenSeq = seq; });
     } catch (e) { throw e; }
     if (moved && !again && cryptoKey && vault && cryptoKey !== key) return doPersist(true);
   }
   function save() {
     if (viewOnly) return;   // 閲覧専用モードでは保存しない
-    dirtySinceBackup = true;
     editSeq++;   // V2.01.003〜 編集番号
     updateBackupBanner();
     clearTimeout(saveTimer);
@@ -2411,7 +2524,19 @@
       const ep = lockEpoch;
       try { await persist(); if (!lockedSince(ep)) setStatus(L(`保存しました · ${activeSet().items.length} 件 / ${book.sets.length} セット`, `Saved · ${activeSet().items.length} card(s) / ${book.sets.length} set(s)`)); }
       catch (e) { if (!lockedSince(ep)) setStatus((e && e.message === STALE_MSG() ? STALE_MSG() : L('この端末に保存できませんでした。バックアップを取ってください', 'Could not save on this device. Please make a backup')), true); }
+      if (!lockedSince(ep)) { updateBackupBanner(); if (needsBackupNow()) scheduleAuto(); }   // V2.03.000〜 端末に書けなくても、自動バックアップは試す
     }, 300);
+  }
+  // V2.03.000〜 セットのタブを切りかえただけ：保存はするが、中身の変更に数えない（バックアップを求めない）
+  function saveUi() {
+    save();
+    uiSeqs.add(editSeq);   // save は同期で編集番号を1つ足すだけ。その番号を「タブの切りかえだけ」として覚える
+    updateBackupBanner();
+  }
+  // V2.03.000〜 保存待ちがあれば先に書く（バックアップの中身と端末の本体をそろえて、「済み」の印を正しく付けるため）。書けなくても止めない
+  async function flushSave() {
+    if (savePending) { clearTimeout(saveTimer); savePending = false; }
+    try { if (hasUnsaved()) await persist(); else await persistChain; } catch {}
   }
   function setStatus(msg, isError) {
     if (Date.now() < timeoutQuietUntil) return;   // V2.01.009〜 時間切れで止めた処理の知らせは出さない
@@ -2426,17 +2551,34 @@
   function setLastBackup(t) {
     try { localStorage.setItem(LASTBACKUP_KEY, String(t)); } catch {}
   }
+  /* V2.03.000〜 帯の中身。いちばん上は「まだバックアップしていない変更」（済むまで出し続ける・iPhone・Safari・Firefox も） */
+  let bannerAct = 'file';   // 「今すぐバックアップ」で何をするか：file ファイルに保存 / auto 自動のフォルダへ / shrink 減った内容を「最新」にする
   function updateBackupBanner() {
     if (viewOnly) return;
     const banner = document.getElementById('backupBanner');
     const msg = document.getElementById('backupMsg');
     if (!banner) return;
-    const last = getLastBackup();
+    const last = Math.max(getLastBackup(), Number(vault && vault.bk && vault.bk.at) || 0);
     const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
-    let show = false, text = '';
-    if (dirtySinceBackup) {
+    const need = needsBackupNow();
+    let show = false, text = '', act = autoDir ? 'auto' : 'file', setup = false;
+    if (need && autoDir && autoPerm && autoPerm !== 'granted') {
       show = true;
-      text = L('<b>変更があります。</b>バックアップを取ると、万一データが消えても復元できます。', '<b>You have changes.</b> With a backup, you can restore your data if it is ever lost.');
+      text = L(`<b>まだバックアップしていない変更があります。</b>自動バックアップには、もう一度フォルダ「${esc(autoDir.name)}」に書く許可が必要です（ブラウザーを開き直したときなど）。`, `<b>You have changes that are not backed up.</b> Auto backup needs permission again to write to the folder "${esc(autoDir.name)}" (for example, after the browser was restarted).`);
+    } else if (need && autoDir && autoErr) {
+      show = true;
+      text = L(`<b>自動バックアップできませんでした。</b>${esc(autoErr)}`, `<b>Auto backup failed.</b> ${esc(autoErr)}`);
+    } else if (need && autoDir) {
+      show = true;
+      text = L('<b>変更があります。</b>自動バックアップを待っています…', '<b>You have changes.</b> Waiting for auto backup…');
+    } else if (need) {
+      show = true; setup = CAN_AUTO;
+      text = L('<b>まだバックアップしていない変更があります。</b>パソコンの再起動やブラウザーの都合で、この端末の保存が消えることがあります。バックアップを取ってください。', '<b>You have changes that are not backed up.</b> Saved data on this device can disappear (for example, after a restart, or when the browser clears it). Please make a backup.');
+    } else if (autoAside) {
+      show = true; act = 'shrink';
+      text = autoAsideText();
+    } else if (autoDir) {
+      show = false;   // 自動で書けている
     } else if (last === 0) {
       show = true;
       text = L('まだ一度もバックアップしていません。念のためバックアップをおすすめします。', 'You have never made a backup. We recommend making one, just in case.');
@@ -2446,6 +2588,11 @@
     }
     banner.classList.toggle('show', show);
     if (show) msg.innerHTML = text;
+    bannerAct = act;
+    $('backupNow').textContent = act === 'shrink' ? L('いまの内容を「最新」にする', 'Make the current contents the "latest"')
+      : act === 'auto' && autoPerm && autoPerm !== 'granted' ? L('許可してバックアップ', 'Allow and back up') : L('今すぐバックアップ', 'Back up now');
+    $('autoSetup').classList.toggle('hidden', !setup);
+    $('autoSetup').textContent = L('自動バックアップのフォルダを選ぶ', 'Choose a folder for auto backup');
   }
 
   /* =========================================================
@@ -2553,7 +2700,7 @@
       t.setAttribute('aria-selected', i === book.active);
       t.addEventListener('click', () => {
         if (mode === 'edit' && i === book.active) { renameSet(i); return; }
-        book.active = i; peeking.clear(); save(); render();
+        book.active = i; peeking.clear(); saveUi(); render();   // V2.03.000〜 タブの切りかえは中身の変更に数えない
       });
       setsEl.appendChild(t);
     });
@@ -2813,8 +2960,11 @@
   async function saveV5Backup(kind, extra) {
     if (!cryptoKey || !vault || !dkRaw) { showToast(L('先にロックを解除してください', 'Please unlock first'), true); return null; }
     const ep = lockEpoch;
+    await flushSave();   // V2.03.000〜 保存待ちを先に書き、端末の本体とバックアップの中身をそろえる
+    if (lockedSince(ep) || !cryptoKey || !dkRaw) return null;
     const dk = dkRaw;
     const entry = histEntry(kind);
+    const snap = backupSnap();   // V2.03.000〜 この中身（fullBook と同じ時点）をバックアップした、と後で印を付ける
     const out = await makeV5File({ ...vault, history: historyForBackup(mergeHistory(vault.history, [entry])) }, cryptoKey, dk, fullBook(true), extra);
     const text = JSON.stringify(out, null, 2);
     const tag = await fileNameTag(dk, text);
@@ -2823,11 +2973,33 @@
     const got = await saveFile(`${nm}-${date}-${time}-${kind}-${tag}.enc.json`, text);
     if (got.how === 'cancelled') { showToast(L('保存をやめました', 'Saving cancelled')); return null; }
     if (!lockedSince(ep)) {
-      const vid = vault.vaultId;
-      try { await writeVault(() => vault && vault.vaultId === vid ? { ...vault, history: mergeHistory(vault.history, [{ ...entry, tag }]) } : null); }
+      const vid = vault.vaultId, now = Date.now();
+      bkMem = { seq: snap.seq, ks: snap.ks };   // V2.03.000〜 このタブの中では済み
+      setLastBackup(now);
+      try { await writeVault(() => vault && vault.vaultId === vid ? { ...vault, history: mergeHistory(vault.history, [{ ...entry, tag }]), ...markBacked(vault, snap, now) } : null); }   // V2.03.000〜 履歴と「済み」の印を1回で
       catch { if (!lockedSince(ep)) setStatus(L('バックアップは書き出しましたが、履歴をこの端末に残せませんでした', 'The backup was exported, but its history could not be recorded on this device'), true); }
+      if (!lockedSince(ep)) updateBackupBanner();
     }
     return got;
+  }
+  /* V2.03.000〜 バックアップする中身の時点を覚える（fullBook と同じ同期の時点で呼ぶ）。
+     ct：端末の本体がこの中身と同じときだけ、その暗号文（同じでなければ、端末の印は付けない＝このタブの中だけ済み） */
+  function backupSnap() {
+    const exact = !!(vault && vault.data && onlyUi(writtenSeq, editSeq));
+    return { seq: editSeq, ks: keySig(vault), ct: exact ? vault.data.ct : null, vid: vault && vault.vaultId };
+  }
+  // バックアップが書けたあと、金庫の本体と鍵の番号がそのときのままなら「済み」の印を付ける（変わっていたら、まだのまま）
+  // 返すのは足す項目だけ（{ bk } か、変えないなら {}）
+  function markBacked(v, snap, at) {
+    if (snap.ct && v && v.data && v.data.ct === snap.ct && keySig(v) === snap.ks) return { bk: { ct: snap.ct, ks: snap.ks, at } };
+    return {};
+  }
+  // いま「まだバックアップしていない変更」があるか（この端末の金庫の印と、このタブの中の番号で）
+  function needsBackupNow() {
+    if (viewOnly || !vault || !cryptoKey) return false;
+    if (vaultBacked(vault) && onlyUi(writtenSeq, editSeq)) return false;
+    if (bkMem && bkMem.ks === keySig(vault) && onlyUi(bkMem.seq, editSeq)) return false;
+    return true;
   }
 
   function fullBook(inc) {
@@ -2889,12 +3061,8 @@
       name: book.name,
     });
     if (!got || lockedSince(ep)) return null;   // やめた・途中でロックされた → 完了の画面も出さない
-    const fname = got.name;
-    // バックアップ完了 → 変更フラグを下ろし、時刻を記録
-    dirtySinceBackup = false;
-    setLastBackup(Date.now());
-    updateBackupBanner();
-    return fname;
+    // V2.03.000〜 済みの印・時刻は saveV5Backup が残す（ほかのバックアップも同じ）
+    return got.name;
   }
 
   // ヘッダ「バックアップしてロック」: バックアップ → 完了ダイアログ → ロック
@@ -2911,12 +3079,440 @@
   });
 
   // バナー「今すぐバックアップ」: バックアップのみ（ダイアログなし）
+  // V2.03.000〜 自動のフォルダがあれば、そこへ（許可が切れていれば、押したときに聞き直す）。減った内容を「最新」にするのもここ
   document.getElementById('backupNow').addEventListener('click', async () => {
+    if (bannerAct === 'auto' || bannerAct === 'shrink') {
+      const ep = lockEpoch;
+      if (bannerAct === 'shrink') autoAllowShrink = true;
+      let r;
+      try { r = (await autoAskPerm()) ? await runAuto({ force: true }) : { ok:false, msg: L('フォルダに書く許可がもらえませんでした', 'Permission to write to the folder was not given') }; }
+      catch (e) { r = { ok:false, msg: (e && e.message) || String(e) }; }
+      if (lockedSince(ep)) return;
+      if (r.ok) showToast(L('バックアップしました', 'Backed up'));
+      else { if (r.msg) autoErr = r.msg; updateBackupBanner(); showToast(L('バックアップできませんでした', 'Could not back up'), true); }
+      return;
+    }
     const fname = await writeOverwriteBackup();
     if (!fname) return;
     showToast(L('バックアップしました', 'Backed up'));
     setStatus(L(`バックアップしました: ${fname}`, `Backed up: ${fname}`));
   });
+  // V2.03.000〜 帯から、自動バックアップのフォルダを選ぶ（パソコンの Chrome・Edge）
+  $('autoSetup').addEventListener('click', async () => {
+    const ep = lockEpoch;
+    let r;
+    try { r = (await autoChoose()) ? await runAuto({ force: true }) : null; }
+    catch (e) { r = { ok:false, msg: (e && e.message) || String(e) }; }
+    if (lockedSince(ep) || !r) return;
+    if (r.ok) showToast(L('自動バックアップを始めました', 'Auto backup started'));
+    else { autoErr = r.msg || ''; updateBackupBanner(); showToast(L('バックアップできませんでした', 'Could not back up'), true); }
+  });
+
+  /* =========================================================
+     V2.03.000〜 自動バックアップ（パソコンの Chrome・Edge・依頼 SNIPPET-AUTOBACKUP の決定 2・5）
+     最初に選んだフォルダ（showDirectoryPicker）の覚え書き（ハンドル）を IndexedDB に置き、足す・直すたびにそのフォルダへ書く。
+     - いつも最新の1つ（データ名-auto-latest.enc.json）と、日ごとに1つ（データ名-auto-日付.enc.json・その日の最後の中身）
+     - 中身は「バックアップしてロック」と同じ形（パスキーか復元キーで開く・改ざんの印 auth・上書き用の印 role）。
+       中身が変わるたびに名前が変わらないよう、名前の最後の印（10文字）は付けない（改ざんは中身の印で見分ける）
+     - 上書きの前に、いまあるファイルを読んで確かめる。別の鍵・読めない・空・急に大きく減ったときは上書きしない（別の名前で残して知らせる）
+     - 書くのは createWritable（別の一時ファイルに書き、閉じたときに入れかえる。途中で止まっても前のファイルはこわれない）。
+       閉じたあと読み直して同じ文字か確かめてから「済み」にする
+     - 自動で古いバックアップを消すことはしない
+     ========================================================= */
+  const CAN_AUTO = typeof window.showDirectoryPicker === 'function' && !isIOS && HAS_LOCKS;
+  const AUTO_DELAY_MS = 1500;       // 保存が書けてから自動バックアップまで（続けて打っているあいだは待つ）
+  const AUTO_LOCK_WAIT_MS = 15000;  // ほかのタブの自動バックアップを待ついちばん長い時間
+  const AUTO_RUN_MS = 30000;        // 1回の自動バックアップを待ついちばん長い時間（フォルダが返事をしないとき）
+  const AUTO_GATE_WAIT_MS = 8000;   // コピーに戻るとき・開いたときに、自動バックアップを待ついちばん長い時間
+  const IDB_NAME = 'snippet-book', IDB_STORE = 'kv', AUTO_DIR_KEY = 'autoDir';
+  let autoDir = null;          // { handle, name }（この端末・このブラウザーだけ。秘密ではない）
+  let autoPerm = '';           // フォルダに書く許可：granted / prompt / denied（Chrome を開き直すと prompt に戻ることがある）
+  let autoLastOk = 0, autoErr = '', autoAside = null, autoAsideName = '';
+  let autoTimer = null, autoBusy = null, autoAllowShrink = false;
+  let autoLoading = Promise.resolve();
+
+  function idbOpen() {
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) { rej(new Error('IndexedDB')); return; }
+      const q = indexedDB.open(IDB_NAME, 1);
+      q.onupgradeneeded = () => { if (!q.result.objectStoreNames.contains(IDB_STORE)) q.result.createObjectStore(IDB_STORE); };
+      q.onsuccess = () => res(q.result);
+      q.onerror = () => rej(q.error || new Error('IndexedDB'));
+      q.onblocked = () => rej(new Error('IndexedDB'));
+    });
+  }
+  async function idbDo(mode, fn) {
+    const db = await idbOpen();
+    try {
+      return await new Promise((res, rej) => {
+        const tx = db.transaction(IDB_STORE, mode);
+        const rq = fn(tx.objectStore(IDB_STORE));
+        tx.oncomplete = () => res(rq ? rq.result : undefined);
+        tx.onerror = tx.onabort = () => rej(tx.error || new Error('IndexedDB'));
+      });
+    } finally { db.close(); }
+  }
+  async function autoLoad() {
+    if (!CAN_AUTO) return;
+    try {
+      const v = await idbDo('readonly', st => st.get(AUTO_DIR_KEY));
+      autoDir = v && v.handle && typeof v.handle.getFileHandle === 'function' ? { handle: v.handle, name: String(v.name || v.handle.name || '') } : null;
+    } catch { autoDir = null; }
+    await autoCheckPerm();
+  }
+  async function autoCheckPerm() {
+    if (!autoDir) { autoPerm = ''; return autoPerm; }
+    try { autoPerm = await autoDir.handle.queryPermission({ mode: 'readwrite' }); } catch { autoPerm = 'prompt'; }
+    return autoPerm;
+  }
+  // 許可を聞き直す（ボタンを押した直後に呼ぶ。聞く画面は、押した直後しか出せない）
+  async function autoAskPerm() {
+    if (!autoDir) return false;
+    if ((await autoCheckPerm()) === 'granted') return true;
+    try { autoPerm = await autoDir.handle.requestPermission({ mode: 'readwrite' }); } catch { autoPerm = 'prompt'; }
+    return autoPerm === 'granted';
+  }
+  // フォルダを選ぶ（ボタンを押した直後に呼ぶ）。やめたら false
+  async function autoChoose() {
+    let h;
+    try { h = await window.showDirectoryPicker({ id: 'snippet-book-auto', mode: 'readwrite', startIn: 'documents' }); }
+    catch (e) { if (e && e.name === 'AbortError') return false; throw e; }
+    let p = 'prompt';
+    try { p = await h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted') p = await h.requestPermission({ mode: 'readwrite' }); } catch {}
+    if (p !== 'granted') throw new Error(L('フォルダに書く許可がもらえませんでした', 'Permission to write to the folder was not given'));
+    autoDir = { handle: h, name: String(h.name || '') }; autoPerm = 'granted'; autoErr = ''; autoAside = null; autoAsideName = '';
+    try { await idbDo('readwrite', st => st.put({ handle: h, name: h.name, at: Date.now() }, AUTO_DIR_KEY)); }
+    catch { autoErr = L('フォルダを覚えられませんでした（次に開いたときに、もう一度選んでください）', 'Could not remember the folder (please choose it again next time)'); }
+    return true;
+  }
+  async function autoForget() {
+    clearTimeout(autoTimer); autoTimer = null;
+    autoDir = null; autoPerm = ''; autoErr = ''; autoAside = null; autoAsideName = '';
+    try { await idbDo('readwrite', st => st.delete(AUTO_DIR_KEY)); } catch {}
+  }
+  function scheduleAuto() {
+    clearTimeout(autoTimer); autoTimer = null;
+    if (!CAN_AUTO || !autoDir || viewOnly || !cryptoKey || lockingNow) return;
+    autoTimer = setTimeout(() => { autoTimer = null; runAuto().catch(() => {}); }, AUTO_DELAY_MS);
+  }
+  // このタブの中は1つずつ（前の自動バックアップが終わってから）
+  function runAuto(opts) {
+    const go = () => autoOnce(opts || {});
+    const p = (autoBusy || Promise.resolve()).then(go, go);
+    const mine = p.catch(() => {});
+    autoBusy = mine;
+    mine.then(() => { if (autoBusy === mine) autoBusy = null; });
+    return p;
+  }
+  function withTimeout(p, ms, msg) {
+    let t;
+    return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg || L('時間切れになりました', 'Timed out'))), ms); })]).finally(() => clearTimeout(t));
+  }
+  // タブをまたいでも1つずつ（Web Locks）。待つのは AUTO_LOCK_WAIT_MS まで
+  function withAutoLock(fn) {
+    if (!navigator.locks || typeof navigator.locks.request !== 'function') return fn();
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    let started = false;
+    const t = ac ? setTimeout(() => { if (!started) ac.abort(); }, AUTO_LOCK_WAIT_MS) : 0;
+    return navigator.locks.request('snippet-book-autobackup', ac ? { signal: ac.signal } : {}, () => { started = true; clearTimeout(t); return fn(); })
+      .catch(e => { clearTimeout(t); if (!started && e && e.name === 'AbortError') throw new Error(L('ほかのタブの自動バックアップが終わるのを待ちきれませんでした', 'Gave up waiting for the auto backup in another tab')); throw e; });
+  }
+  function autoErrText(e) {
+    const n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return L('フォルダに書く許可がありません（もう一度許可してください）', 'No permission to write to the folder (please allow it again)');
+    if (n === 'NotFoundError') return L('フォルダが見つかりません（動かしたか、名前を変えたかもしれません）。「🔑 鍵」で選び直してください', 'The folder was not found (it may have been moved or renamed). Please choose it again under "🔑 Keys"');
+    if (n === 'QuotaExceededError') return L('保存する場所の空きが足りません', 'There is not enough free space');
+    return (e && e.message) || String(e);
+  }
+  const countCards = b => asList(asObj(b).sets).reduce((a, s) => a + asList(asObj(s).items).length, 0);
+  const vaultTag = vid => String(vid || '').replace(/[^0-9A-Za-z]/g, 'x').slice(0, 6) || 'x';
+  /* いまあるファイルを確かめる。返り値 why：none 無い（書いてよい）/ ok 同じ鍵で書いてよい / other 別の鍵 / unreadable 読めない・この鍵で開けない /
+     empty こちらが空で向こうにカードがある / shrink 急に大きく減った（3枚以上かつ半分より少なく）。ロックされたら null */
+  async function autoInspect(dirH, name, vid, total, ep) {
+    let fh;
+    try { fh = await dirH.getFileHandle(name); }
+    catch (e) {
+      if (e && e.name === 'NotFoundError') return { why: 'none' };
+      if (e && e.name === 'TypeMismatchError') return { why: 'unreadable' };   // 同じ名前のフォルダがある
+      throw e;
+    }
+    const f = await fh.getFile();
+    if (!f.size) return { why: 'none' };   // 中身の無いファイル（作りかけで止まったものなど）は、上書きしてよい
+    if (f.size > MAX_FILE_BYTES) return { why: 'unreadable' };
+    let d;
+    try { d = JSON.parse(await f.text()); } catch { return { why: 'unreadable' }; }
+    if (!isV5File(d)) return { why: 'unreadable' };
+    if (d.vaultId !== vid) return { why: 'other' };
+    if (lockedSince(ep) || !cryptoKey) return null;
+    let n;
+    try { n = countCards(await decryptJSON(cryptoKey, d)); } catch { return { why: 'unreadable' }; }   // 数えるだけ（中身は残さない）
+    if (lockedSince(ep)) return null;
+    if (n > 0 && total === 0) return { why: 'empty', n };
+    if (n - total >= 3 && total * 2 < n) return { why: 'shrink', n };
+    return { why: 'ok', n };
+  }
+  async function autoPut(dirH, name, text) {
+    const fh = await dirH.getFileHandle(name, { create: true });
+    const w = await fh.createWritable();   // 別の一時ファイルに書き、close で入れかえる（途中で止まっても前のファイルはそのまま）
+    try { await w.write(text); await w.close(); }
+    catch (e) { try { await w.abort(); } catch {} throw e; }
+    const back = await (await fh.getFile()).text();   // 読み直して確かめる
+    if (back !== text) throw new Error(L('書いたファイルを読み直したら、中身が合いませんでした', 'The file read back after writing did not match'));
+  }
+  // 1回分を書く（順番が来てから）。ロックされたら null（書く前なら何も書かない）
+  async function autoWrite(dir, ep) {
+    if (lockedSince(ep) || !cryptoKey || !vault || !dkRaw || viewOnly) return null;
+    const vid = vault.vaultId, entry = histEntry('auto');
+    const snap = backupSnap();
+    const payload = fullBook(true);
+    const total = countCards(payload);
+    const out = await makeV5File({ ...vault, history: historyForBackup(mergeHistory(vault.history, [entry])) }, cryptoKey, dkRaw, payload, { mode:'vault', role: OVERWRITE_MARK, name: book.name });
+    if (lockedSince(ep)) return null;   // 途中でロック（鍵が消えて、印が正しく作れていないかもしれない）→ 書かない
+    const text = JSON.stringify(out, null, 2);
+    const { nm, date, time } = safeFileBase();
+    const vt = vaultTag(vid);
+    const plan = [[`${nm}-auto-latest.enc.json`, `${nm}-auto-latest-${vt}.enc.json`], [`${nm}-auto-${date}.enc.json`, `${nm}-auto-${date}-${vt}.enc.json`]];
+    const written = [];
+    let aside = null, other = '';
+    for (const [first, alt] of plan) {
+      let name = first;
+      let chk = await autoInspect(dir.handle, name, vid, total, ep);
+      if (chk && chk.why === 'other') {   // 別の鍵のバックアップ → 上書きせず、この鍵の名前のファイルへ
+        name = alt; other = other || alt;
+        chk = await autoInspect(dir.handle, name, vid, total, ep);
+        if (chk && chk.why === 'other') chk = { why: 'unreadable' };
+      }
+      if (!chk) return null;
+      const less = chk.why === 'shrink' || chk.why === 'empty';
+      if (chk.why === 'none' || chk.why === 'ok' || (less && autoAllowShrink)) {
+        if (lockedSince(ep)) return null;
+        await autoPut(dir.handle, name, text);
+        written.push(name);
+      } else if (!aside || aside === 'unreadable') aside = chk.why;
+    }
+    if (aside) {   // 上書きしなかった分は、別の名前で残す（このタブの中では同じ名前を使う）
+      if (lockedSince(ep)) return null;
+      if (!autoAsideName) autoAsideName = `${nm}-auto-aside-${date}-${time}${String(new Date().getSeconds()).padStart(2, '0')}.enc.json`;
+      await autoPut(dir.handle, autoAsideName, text);
+      written.push(autoAsideName);
+    }
+    return { snap, written, aside, other };
+  }
+  async function autoOnce(o) {
+    if (lockingNow) return { ok:false, why:'locked' };   // ロックの途中（鍵はまだあるが、もう書かない）
+    if (!CAN_AUTO || !autoDir || viewOnly || !cryptoKey || !vault || !dkRaw) return { ok:false, why:'off', msg: L('自動バックアップのフォルダがありません', 'There is no auto backup folder') };
+    if (staleTab) return { ok:false, why:'error', msg: STALE_MSG() };
+    const ep = lockEpoch, dir = autoDir;
+    if ((await autoCheckPerm()) !== 'granted') {
+      if (!lockedSince(ep)) { updateBackupBanner(); refreshAutoUi(); }
+      return { ok:false, why:'perm', msg: L('フォルダに書く許可がありません（もう一度許可してください）', 'No permission to write to the folder (please allow it again)') };
+    }
+    if (lockedSince(ep)) return { ok:false, why:'locked' };
+    await flushSave();
+    if (lockedSince(ep) || !cryptoKey || !vault) return { ok:false, why:'locked' };
+    if (!o.force && !needsBackupNow()) return { ok:true, why:'clean' };
+    let res;
+    try { res = await withTimeout(withAutoLock(() => autoWrite(dir, ep)), AUTO_RUN_MS, L('フォルダが返事をしませんでした（時間切れ）', 'The folder did not respond (timed out)')); }
+    catch (e) {
+      if (lockedSince(ep)) return { ok:false, why:'locked' };
+      autoErr = autoErrText(e);
+      updateBackupBanner(); refreshAutoUi();
+      return { ok:false, why:'error', msg: autoErr };
+    }
+    if (!res || lockedSince(ep)) return { ok:false, why:'locked' };   // ロックのあとに書けた分は、印を変えない（次に開いたときにもう一度）
+    const now = Date.now();
+    bkMem = { seq: res.snap.seq, ks: res.snap.ks };
+    autoLastOk = now; autoErr = ''; autoAllowShrink = false; setLastBackup(now);
+    autoAside = res.aside || null;
+    if (!res.aside) autoAsideName = '';
+    try { await writeVault(() => { if (lockedSince(ep) || !vault || vault.vaultId !== res.snap.vid) return null; const m = markBacked(vault, res.snap, now); return m.bk ? { ...vault, ...m } : null; }); } catch {}
+    if (lockedSince(ep)) return { ok:true, why:'written', names: res.written };
+    updateBackupBanner(); refreshAutoUi();
+    const hm = histDate(now).slice(-5);
+    if (res.aside) setStatus(L(`自動バックアップの「最新」を上書きせず、「${res.written[res.written.length - 1]}」に書きました（${hm}）`, `Did not overwrite the auto backup "latest"; wrote "${res.written[res.written.length - 1]}" instead (${hm})`), true);
+    else setStatus(L(`自動バックアップしました（${hm}・フォルダ「${dir.name}」）`, `Auto backup done (${hm}, folder "${dir.name}")`) + (res.other ? L(`。フォルダの「最新」は別の鍵のものだったので、「${res.other}」に書きました`, `. The "latest" in the folder had a different key, so "${res.other}" was written`) : ''));
+    return { ok:true, why:'written', names: res.written };
+  }
+  function autoAsideText() {
+    const why = autoAside === 'empty' ? L('中身が空になった', 'the contents became empty') : autoAside === 'shrink' ? L('カードが急に大きく減った', 'the number of cards dropped sharply') : L('フォルダの「最新」のファイルが読めなかった', 'the "latest" file in the folder could not be read');
+    return L(`<b>自動バックアップの「最新」を上書きしませんでした</b>（${why}ため。前のファイルはそのままです）。いまの内容は「${esc(autoAsideName)}」に書きました。いまの内容でよければ、ボタンで「最新」にします。`, `<b>The auto backup "latest" was not overwritten</b> (because ${why}; the earlier file is unchanged). The current contents were written to "${esc(autoAsideName)}". If the current contents are right, use the button to make them the "latest".`);
+  }
+
+  /* ---------- V2.03.000〜 ブラウザーに、このデータを消さないよう頼む（決定 6） ----------
+     防げるのは「容量が足りないときに、ブラウザーが自動で消す」こと。人が消す・終了時に消す設定・別のプロフィールは防げない */
+  let persistState = '';   // yes 受けてもらえた / no まだ / none しくみが無い
+  async function askPersist() {
+    const s = navigator.storage;
+    if (!s || typeof s.persist !== 'function') persistState = 'none';
+    else {
+      try { persistState = ((typeof s.persisted === 'function' && await s.persisted()) || await s.persist()) ? 'yes' : 'no'; }
+      catch { persistState = 'no'; }
+    }
+    refreshAutoUi();
+    return persistState;
+  }
+
+  /* ---------- V2.03.000〜 「🔑 鍵」の自動バックアップの欄 ---------- */
+  function renderAutoKeys() {
+    const st = $('autoBkStatus');
+    if (!st) return;
+    $('autoBkRow').classList.toggle('hidden', !CAN_AUTO);
+    if (!CAN_AUTO) st.textContent = L('このブラウザーでは、自動では書けません（パソコンの Chrome・Edge だけ）。変更したら、帯の「今すぐバックアップ」か「💾 バックアップしてロック」でファイルに保存してください。', 'This browser cannot back up automatically (only Chrome and Edge on a computer can). After making changes, save a file with "Back up now" in the banner or "💾 Back up & lock".');
+    else if (!autoDir) st.textContent = L('まだフォルダを選んでいません。選ぶと、足す・直すたびに、そのフォルダへ自動でバックアップします（いつも最新の1つと、日ごとに1つ）。', 'No folder chosen yet. If you choose one, a backup is written there automatically each time you add or change something (always one "latest" file, plus one per day).');
+    else {
+      const lines = [L(`フォルダ「${autoDir.name}」へ、足す・直すたびに書きます（いつも最新の1つと、日ごとに1つ。古いものは消しません）。`, `Writes to the folder "${autoDir.name}" each time you add or change something (always one "latest" file, plus one per day; old files are never deleted).`)];
+      lines.push(autoPerm === 'granted' ? L('許可：あり', 'Permission: granted') : L('許可：もう一度必要です（「今すぐバックアップ」を押したときか、コピーに戻るときに聞きます）', 'Permission: needed again (you are asked when you press "Back up now" or go back to Copy)'));
+      if (autoLastOk) lines.push(L(`最後に書けたとき：${histDate(autoLastOk)}`, `Last written: ${histDate(autoLastOk)}`));
+      if (autoErr) lines.push(L(`うまくいかなかったこと：${autoErr}`, `Problem: ${autoErr}`));
+      st.textContent = lines.join('\n');
+    }
+    $('autoBkOff').classList.toggle('hidden', !autoDir);
+    $('bkGateSel').value = prefs.bkGate;
+    $('autoBkPick').textContent = autoDir ? L('フォルダを変える', 'Change folder') : L('フォルダを選ぶ', 'Choose a folder');
+    $('persistStatus').textContent = persistState === 'yes' ? L('○ 受けてもらえました（容量が足りないときにも、ブラウザーが自動では消しません。人が消したとき・終了時に消す設定は防げません）', '○ Accepted (the browser will not delete it on its own when space runs low; it cannot stop deletion by a person or by a "clear on exit" setting)')
+      : persistState === 'none' ? L('このブラウザーには、頼むしくみがありません', 'This browser has no way to ask for this')
+      : persistState === 'no' ? L('△ まだ受けてもらえていません（受けるかはブラウザーが決めます。アプリとして入れる・ブックマークすると受けてもらいやすくなります）', '△ Not accepted yet (the browser decides; installing it as an app or bookmarking it makes it more likely)')
+      : L('確かめています…', 'Checking…');
+    $('persistAsk').classList.toggle('hidden', persistState === 'yes' || persistState === 'none');
+  }
+  function refreshAutoUi() { if (!$('keysOverlay').classList.contains('hidden')) renderAutoKeys(); }
+  $('autoBkPick').addEventListener('click', async () => {
+    const ep = lockEpoch;
+    $('keysErr').textContent = '';
+    let r = null;
+    try { if (await autoChoose()) r = await runAuto({ force: true }); }
+    catch (e) { r = { ok:false, msg: autoErrText(e) }; }
+    if (lockedSince(ep)) return;
+    renderAutoKeys(); updateBackupBanner();
+    if (r && !r.ok && r.msg) $('keysErr').textContent = L('自動バックアップ：', 'Auto backup: ') + r.msg;
+    else if (r && r.ok) showToast(L('自動バックアップのフォルダを選びました', 'Auto backup folder chosen'));
+  });
+  $('autoBkOff').addEventListener('click', async () => {
+    if (!askConfirm(L('自動バックアップをやめますか？\n\nフォルダに書いたバックアップは、そのまま残ります（消しません）。', 'Stop auto backup?\n\nBackups already written to the folder stay there (they are not deleted).'))) return;
+    const ep = lockEpoch;
+    await autoForget();
+    if (lockedSince(ep)) return;
+    renderAutoKeys(); updateBackupBanner();
+  });
+  $('persistAsk').addEventListener('click', async () => { const ep = lockEpoch; await askPersist(); if (!lockedSince(ep)) renderAutoKeys(); });
+
+  /* =========================================================
+     V2.03.000〜 バックアップの関門（決定 1・3・4）
+     - 編集からコピーに戻るとき・開いたときに、まだバックアップしていない変更があれば出す
+     - 進めるのは、バックアップが書けたときだけ。保存先の画面・共有の画面を閉じた・やめたときは進めない
+     - 書くのに失敗したときだけ、注意を出して「バックアップせずに進む」を出す（パスワードをコピーできなくならないため）。進んでも印は「まだ」のまま
+     ========================================================= */
+  let gateCloser = null, gateKind = 'toCopy', copyAsking = false;
+  function gateFill() {
+    const open = gateKind === 'open';
+    $('bkGateTitle').textContent = open ? L('前回の変更が、まだバックアップされていません', 'Your last changes are not backed up yet') : L('コピーに戻る前に、バックアップしてください', 'Please back up before going back to Copy');
+    $('bkGateSub').textContent = L('まだバックアップしていない変更があります。パソコンの再起動やブラウザーの都合で、この端末の保存が消えることがあります。バックアップを取ってから進みます。', 'You have changes that are not backed up. Saved data on this device can disappear (for example, after a restart, or when the browser clears it). Make a backup before you continue.');
+    const auto = $('bkGateAuto');
+    auto.classList.toggle('hidden', !CAN_AUTO);
+    auto.textContent = !autoDir ? L('フォルダを選ぶ（これから自動でバックアップ）', 'Choose a folder (back up automatically from now on)')
+      : autoPerm === 'granted' ? L(`バックアップする（フォルダ「${autoDir.name}」へ）`, `Back up (to the folder "${autoDir.name}")`)
+      : L(`許可してバックアップ（フォルダ「${autoDir.name}」へ）`, `Allow and back up (to the folder "${autoDir.name}")`);
+    $('bkGateFile').textContent = CAN_AUTO ? L('ファイルに保存する（1回だけ）', 'Save to a file (once)') : L('バックアップする（ファイルに保存）', 'Back up (save to a file)');
+    $('bkGateFile').classList.toggle('btn-primary', !CAN_AUTO);
+    $('bkGateNote').textContent = CAN_AUTO ? L('フォルダを選ぶと、これからは足す・直すたびに、そのフォルダへ自動でバックアップします（iCloud Drive などのフォルダも選べます）。', 'If you choose a folder, from now on a backup is written there automatically each time you add or change something (you can choose a folder such as iCloud Drive).')
+      : isIOS ? L('共有の画面で「“ファイル”に保存」を選び、iCloud Drive などに保存してください。共有の画面を閉じただけでは、バックアップしたことになりません。', 'In the share sheet, choose "Save to Files" and save it to iCloud Drive or similar. Just closing the share sheet does not count as a backup.')
+      : L('このブラウザーでは自動では書けないので、変更したらファイルに保存します。', 'This browser cannot back up automatically, so save a file after making changes.');
+    $('bkGateBack').textContent = open ? L('ロックする', 'Lock') : L('編集にもどる', 'Back to editing');
+    $('bkGateSkip').textContent = L('注意を読みました・バックアップせずに進む', 'I have read the warning — continue without a backup');
+  }
+  // 返り値 'proceed' 進む / 'stay' 進まない（編集にもどる・ロックで閉じた）/ 'lock' ロックする
+  function showBackupGate(kind) {
+    if (gateCloser) gateCloser('stay');
+    gateKind = kind;
+    gateFill();
+    $('bkGateErr').textContent = '';
+    $('bkGateSkip').classList.add('hidden');
+    $('bkGateOverlay').classList.remove('hidden');
+    const ep = lockEpoch;
+    return new Promise(resolve => {
+      const btns = ['bkGateAuto', 'bkGateFile', 'bkGateBack', 'bkGateSkip'];
+      const busy = b => btns.forEach(id => { $(id).disabled = b; });
+      const close = r => {
+        gateCloser = null;
+        $('bkGateOverlay').classList.add('hidden');
+        ['bkGateTitle', 'bkGateSub', 'bkGateNote', 'bkGateErr'].forEach(id => { $(id).textContent = ''; });
+        btns.forEach(id => { $(id).onclick = null; $(id).disabled = false; });
+        resolve(r);
+      };
+      gateCloser = close;
+      const alive = () => !lockedSince(ep) && gateCloser === close;
+      const failed = msg => {
+        busy(false); gateFill();   // フォルダを選んだあとなら、ボタンの文を「フォルダ「…」へ」にする
+        $('bkGateErr').textContent = L(`バックアップに失敗しました：${msg}　この変更は、まだこの端末の中だけにあります。もう一度試すか、ほかの方法で保存してください。`, `The backup failed: ${msg} These changes exist only on this device for now. Try again, or save another way.`);
+        $('bkGateSkip').classList.remove('hidden');
+      };
+      const info = msg => { busy(false); gateFill(); $('bkGateErr').textContent = msg; };
+      $('bkGateAuto').onclick = async () => {
+        busy(true); $('bkGateErr').textContent = L('バックアップしています…', 'Backing up…');
+        let r;
+        try {
+          if (!autoDir) {
+            if (!(await autoChoose())) { if (alive()) info(L('フォルダを選ぶのをやめました（まだバックアップしていません）', 'Choosing a folder was cancelled (not backed up yet)')); return; }
+          } else if (!(await autoAskPerm())) {
+            if (alive()) info(L('フォルダに書く許可がもらえませんでした（まだバックアップしていません）。「ファイルに保存する」も使えます', 'Permission to write to the folder was not given (not backed up yet). You can also use "Save to a file"'));
+            return;
+          }
+          r = await runAuto({ force: true });
+        } catch (e) { r = { ok:false, msg: autoErrText(e) }; }
+        if (!alive()) return;
+        if (r.ok) close('proceed');
+        else if (r.why !== 'locked') failed(r.msg || L('書けませんでした', 'could not write'));
+      };
+      $('bkGateFile').onclick = async () => {
+        busy(true); $('bkGateErr').textContent = '';
+        let got;
+        try { got = await saveV5Backup('obk', { mode:'vault', role: OVERWRITE_MARK, name: book.name }); }
+        catch (e) { if (alive()) failed((e && e.message) || String(e)); return; }
+        if (!alive()) return;
+        if (!got) { info(L('保存をやめました（まだバックアップしていません）', 'Saving was cancelled (not backed up yet)')); return; }
+        close('proceed');
+      };
+      $('bkGateBack').onclick = () => close(kind === 'open' ? 'lock' : 'stay');
+      $('bkGateSkip').onclick = () => { close('proceed'); showToast(L('バックアップしていません。この変更は、まだこの端末の中だけにあります', 'Not backed up. These changes exist only on this device for now'), true); };
+    });
+  }
+  // 「コピー」を押したとき（決定 1）。保存待ちを先に書き、自動で書けるなら先に書く。まだなら関門
+  async function requestCopyMode() {
+    if (mode !== 'edit' || viewOnly) { setMode('copy'); return; }
+    if (gateCloser || copyAsking) return;
+    copyAsking = true;
+    try {
+      const ep = lockEpoch;
+      await flushSave();
+      if (lockedSince(ep)) return;
+      if (needsBackupNow() && autoDir && (autoPerm === 'granted' || autoBusy)) {
+        clearTimeout(autoTimer); autoTimer = null;
+        try { await withTimeout(runAuto(), AUTO_GATE_WAIT_MS); } catch {}
+        if (lockedSince(ep)) return;
+      }
+      if (!needsBackupNow()) { setMode('copy'); return; }
+      if (prefs.bkGate === 'off') { setMode('copy'); updateBackupBanner(); return; }   // 本人が関門を切った：帯で知らせるだけ
+      const r = await showBackupGate('toCopy');
+      if (lockedSince(ep)) return;
+      if (r === 'proceed') setMode('copy');
+    } finally { copyAsking = false; }
+  }
+  // 開いたとき（決定 3）。前回の変更がまだなら、自動で書けるなら書き、書けなければ関門
+  async function openBackupCheck() {
+    const ep = lockEpoch;
+    try { await autoLoading; } catch {}
+    if (lockedSince(ep) || viewOnly || !cryptoKey || gateCloser) return;
+    updateBackupBanner();
+    if (!needsBackupNow()) return;
+    if (autoDir && autoPerm === 'granted') {
+      try { await withTimeout(runAuto(), AUTO_GATE_WAIT_MS); } catch {}
+      if (lockedSince(ep) || !needsBackupNow()) return;
+    }
+    if (prefs.bkGate === 'off') return;   // 本人が関門を切った：帯で知らせるだけ（自動バックアップは上で試した）
+    const r = await showBackupGate('open');
+    if (lockedSince(ep)) return;
+    if (r === 'lock') lockNow();
+  }
 
   /* ---------- SEND one set (auto random password, reveal dialog) ---------- */
   function sanitizeName(name) {
@@ -3086,7 +3682,7 @@
     addBtn.hidden = addSec.hidden = mode!=='edit';
     render();
   }
-  document.getElementById('modeCopy').addEventListener('click', () => setMode('copy'));
+  document.getElementById('modeCopy').addEventListener('click', () => requestCopyMode());   // V2.03.000〜 編集からコピーに戻るときは、バックアップの関門を通る（決定 1）
   document.getElementById('modeEdit').addEventListener('click', () => setMode('edit'));
   search.addEventListener('input', render);
 

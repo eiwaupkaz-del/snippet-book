@@ -21,11 +21,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: 鍵のしくみのテスト
         run: node tests/test-core.mjs
-      - name: 自動パスワード・外のサイトを読まない・CSP のテスト
-        run: node tests/test-v2200.mjs app/snippet-book.html deploy/snippet.conf
+      - name: 自動パスワード・外のサイトを読まない・CSP・自動バックアップと関門のテスト
+        run: node tests/test-v2300.mjs app/snippet-book.html deploy/snippet.conf
       - name: リポジトリのファイルが SHA256SUMS と一致するか
         working-directory: app
         run: sha256sum -c SHA256SUMS

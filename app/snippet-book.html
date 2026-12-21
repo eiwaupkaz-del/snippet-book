@@ -160,6 +160,30 @@
   .opts input { margin:0; accent-color:var(--seal); }
   .opts .risk { color:var(--seal); font-weight:600; }
   .subfield-label { font-size:9px; color:var(--ink-soft); margin:2px 0 1px; font-family:var(--mono); letter-spacing:.03em; }
+  /* V2.04.000〜 1行ずつ足す行（メモの行・パスワードの行）。コピーでは本文の下の段に出す（本文を押したときのコピーの場所と分ける） */
+  .card.has-lines > .tab { grid-row:1 / span 2; }
+  .card.has-lines > .actions { grid-column:3; grid-row:1; }
+  /* 行の名前・中身・👁・コピーを、行どうしで縦にそろえる（名前の幅は長い名前に合わせ、10文字ほどで切る） */
+  .card > .lines { grid-column:2; grid-row:2; padding:0 9px 6px; min-width:0; display:grid; grid-template-columns:minmax(26px, max-content) minmax(0, 1fr) auto auto; column-gap:6px; row-gap:3px; align-items:center; }
+  .lines .ln-row { display:contents; }
+  .lines .cred-row .k { grid-column:1; width:auto; max-width:10em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lines .cred-row .v { grid-column:2; }
+  .lines .ln-eye { grid-column:3; }
+  .lines .ln-copy { grid-column:4; }
+  .lines .cred-row .v.masked { color:inherit; letter-spacing:normal; }
+  .lines .cred-row .v.memo { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .badge.ln-memo { color:var(--ink-soft); }
+  .ln-box { margin-top:2px; }
+  .ln-edit { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:3px; }
+  .ln-edit .badge { flex:none; min-width:34px; text-align:center; }
+  .ln-edit .field { width:auto; min-width:0; margin:0; }
+  .ln-edit .ln-label { flex:1 1 90px; font-size:10px; }
+  .ln-edit .ln-text { flex:3 1 150px; font-family:var(--mono); font-size:11.5px; }
+  .ln-edit .ln-btns { display:flex; gap:1px; flex:none; }
+  .ln-add { font:inherit; font-size:10px; padding:1px 7px; border:1px dashed var(--rule); border-radius:2px; background:transparent; color:var(--ink-soft); cursor:pointer; }
+  .ln-add:hover { border-color:var(--ink); color:var(--ink); }
+  .ln-add:focus-visible { outline:2px solid var(--focus); }
+  .ln-add[disabled] { opacity:.4; cursor:default; }
 
   .seal-stamp { position:absolute; top:50%; right:12px; transform:translateY(-50%) rotate(-14deg) scale(.6); border:1.5px solid var(--seal); color:var(--seal); border-radius:2px; font-family:var(--mono); font-size:9px; font-weight:600; letter-spacing:.06em; padding:1px 5px; opacity:0; pointer-events:none; }
   .card.stamped .seal-stamp { animation:press .9s ease-out; }
@@ -198,6 +222,11 @@
     .cred-copy { font-size:13px; padding:8px 16px; }
     .cred-row .v { font-size:14px; }
     .cred-row .k { font-size:11px; width:30px; }
+    .lines .cred-row .k { width:auto; }   /* V2.04.000〜 */
+    .card.has-lines > .actions { grid-column:1 / -1; grid-row:3; }
+    .ln-add { font-size:13px; padding:7px 12px; }
+    .ln-edit .ln-label { font-size:13px; flex:1 1 calc(100% - 48px); }   /* 1段目：印と名前・2段目：中身とボタン */
+    .ln-edit .ln-text { font-size:14px; flex:1 1 60%; }
     .snippet { font-size:14px; }
     .label { font-size:12px; }
     .btn { font-size:14px; padding:9px 14px; }
@@ -593,7 +622,7 @@
      ファイル本体を変更したら版番号を上げ、公式サイトの
      「バージョン ⇄ ハッシュ」対応表も更新すること。
      ========================================================= */
-  const APP_VERSION = 'V2.03.000';
+  const APP_VERSION = 'V2.04.000';
 
   /* =========================================================
      V2.02.000〜 表示の言葉（日本語 / English）
@@ -2318,7 +2347,7 @@
     $('pkList').innerHTML = ''; $('keysSub').textContent = '—'; $('keysErr').textContent = '';
     $('bkHistList').innerHTML = ''; $('openHistList').innerHTML = ''; $('checkBkOut').textContent = '';   // V2.00.010〜 履歴と確かめた結果
     $('printArea').innerHTML = ''; document.body.classList.remove('printing');
-    list.innerHTML = ''; setsEl.innerHTML = '';
+    list.innerHTML = ''; setsEl.innerHTML = '';   // V2.04.000〜 足した行（メモの行・パスワードの行と、その編集欄）も #cards の中なので、ここで消える
     search.value = '';
     $('dataName').value = '';
     $('status').textContent = ''; $('status').classList.remove('error');
@@ -2417,13 +2446,29 @@
   const asText = v => typeof v === 'string' ? v : (typeof v === 'number' || typeof v === 'boolean') ? String(v) : '';
   const asList = v => Array.isArray(v) ? v : [];
   const asObj  = v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+  /* V2.04.000〜 1つのカードに1行ずつ足す行（依頼 SNIPPET-LINES）。lines: [{ id, kind, label, text }]
+       kind：memo メモの行（そのまま見せる）/ pw パスワードの行（ふだんは ● でかくす）。知らない種類は、かくす方（pw）にする。
+       行の無いカードには lines を付けない（前の版と同じ形のまま。前の版は lines を読み飛ばす）。
+       keepId：金庫から読むときは行の id をそのまま使う（のぞき見の印のため）。ファイルから読むときは作り直す */
+  const MAX_LINES = 50;   // 1枚のカードの行の上限
+  function normLines(v, keepId) {
+    const out = asList(v).filter(l => l && typeof l === 'object' && !Array.isArray(l)).map(l => ({
+      id: (keepId && asText(l.id)) || uid(), kind: l.kind === 'memo' ? 'memo' : 'pw', label: asText(l.label), text: asText(l.text),
+    }));
+    return out.length ? { lines: out } : {};
+  }
+  // ファイルに書く行（id は書かない・行が無ければ付けない）。inc でないとき（平文の書き出しでパスワードを含めない）は、パスワードの行の中身を空に
+  function linesOut(o, inc) {
+    const ls = (o.lines || []).map(l => ({ kind: l.kind, label: l.label, text: (l.kind === 'pw' && !inc) ? '' : l.text }));
+    return ls.length ? { lines: ls } : {};
+  }
   function normalize(b) {
     b = asObj(b);
     const sets = asList(b.sets).map(asObj).map(s => ({
       name: asText(s.name) || L('無名', 'Untitled'),
       items: asList(s.items).map(asObj).map(o => ({
         id: asText(o.id) || uid(), title: asText(o.title), text: asText(o.text),
-        user: asText(o.user), secret: !!o.secret,
+        user: asText(o.user), secret: !!o.secret, ...normLines(o.lines, true),
       })),
     }));
     if (!sets.length) sets.push({ name:L('メモ', 'Notes'), items:[] });
@@ -2727,7 +2772,8 @@
     }
     let shown = 0;
     items.forEach((item, i) => {
-      const hay = item.secret ? (item.title + ' ' + (item.user||'')) : (item.title + ' ' + item.text);
+      const hay = (item.secret ? (item.title + ' ' + (item.user||'')) : (item.title + ' ' + item.text))
+        + (item.lines || []).map(l => ' ' + l.label + (l.kind === 'memo' ? ' ' + l.text : '')).join('');   // V2.04.000〜 パスワードの行の中身では探さない
       if (q && !hay.toLowerCase().includes(q)) return;
       shown++; list.appendChild(cardEl(item, i));
     });
@@ -2737,7 +2783,8 @@
   function cardEl(item, i) {
     const items = activeSet().items;
     const card = document.createElement('article');
-    card.className = 'card' + (item.secret ? ' secret' : '') + (i > 9 ? ' nokey' : '');
+    const lines = item.lines || [];   // V2.04.000〜
+    card.className = 'card' + (item.secret ? ' secret' : '') + (i > 9 ? ' nokey' : '') + (mode === 'copy' && lines.length ? ' has-lines' : '');
     card.dataset.index = i;
 
     const tab = document.createElement('div');
@@ -2822,6 +2869,8 @@
         body.appendChild(text);
       }
 
+      if (lines.length) body.appendChild(linesEdit(item));   // V2.04.000〜 足した行
+
       const opts = document.createElement('div');
       opts.className='opts';
       const secWrap = document.createElement('label');
@@ -2830,9 +2879,11 @@
       secBox.addEventListener('change', () => { item.secret=secBox.checked; save(); render(); });
       secWrap.append(secBox, document.createTextNode(L('ID/パスワード（伏字・2行コピー）', 'ID/password (masked, copy two lines separately)')));
       opts.appendChild(secWrap);
+      opts.append(lineAddBtn(item, 'memo'), lineAddBtn(item, 'pw'));   // V2.04.000〜
       body.appendChild(opts);
     }
     card.appendChild(body);
+    if (mode === 'copy' && lines.length) card.appendChild(linesView(item, i));   // V2.04.000〜 本文の下の段
 
     const actions = document.createElement('div');
     actions.className='actions';
@@ -2849,6 +2900,100 @@
     stampEl.className='seal-stamp'; stampEl.textContent=L('コピー済', 'Copied');
     card.appendChild(stampEl);
     return card;
+  }
+
+  /* V2.04.000〜 足した行（コピー）。メモの行：そのまま見せてコピー。パスワードの行：● でかくし、👁 で3秒だけ見せ、コピーしたら決めた秒数のあとクリップボードを空にする */
+  function lineName(l) { return l.label || (l.kind === 'pw' ? 'PW' : L('メモ', 'Note')); }
+  function linesView(item, i) {
+    const box = document.createElement('div');
+    box.className = 'lines cred';
+    for (const l of item.lines || []) {
+      const name = lineName(l);
+      const row = document.createElement('div');
+      row.className = 'cred-row ln-row'; row.dataset.kind = l.kind;
+      const k = document.createElement('span'); k.className = 'k'; k.textContent = name;
+      const v = document.createElement('span'); v.className = 'v' + (l.kind === 'memo' ? ' memo' : '');
+      if (!l.text) v.innerHTML = L('<span style="color:var(--seal);font-style:italic">未設定</span>', '<span style="color:var(--seal);font-style:italic">not set</span>');
+      else if (l.kind === 'pw' && !peeking.has(l.id)) { v.classList.add('masked'); v.textContent = '●'.repeat(Math.min(l.text.length, 14)); }
+      else v.textContent = l.text;
+      row.append(k, v);
+      if (l.kind === 'pw' && l.text) {
+        const eye = document.createElement('button');
+        eye.className = 'cred-copy ln-eye'; eye.textContent = '👁'; eye.title = L('3秒だけ表示', 'Show for 3 seconds');
+        eye.setAttribute('aria-label', L(`${name} を3秒だけ表示`, `Show ${name} for 3 seconds`));
+        eye.addEventListener('click', e => { e.stopPropagation(); peek(l.id); });
+        row.appendChild(eye);
+      }
+      const cp = document.createElement('button');
+      cp.className = 'cred-copy ln-copy'; cp.textContent = L('コピー', 'Copy');
+      cp.setAttribute('aria-label', L(`${name} をコピー`, `Copy ${name}`));
+      cp.addEventListener('click', e => { e.stopPropagation(); copyText(l.text, i, L(`${item.title || '（無題）'} の ${name} をコピー`, `Copied ${name} of ${item.title || '(untitled)'}`), l.kind === 'pw'); });
+      row.appendChild(cp);
+      box.appendChild(row);
+    }
+    return box;
+  }
+  // 足した行（編集）：名前と中身。パスワードの行の中身は伏字の欄（画面に出さない）
+  function linesEdit(item) {
+    const box = document.createElement('div');
+    box.className = 'ln-box';
+    const ls = item.lines || [];
+    ls.forEach((l, j) => {
+      const pw = l.kind === 'pw';
+      const row = document.createElement('div');
+      row.className = 'ln-edit'; row.dataset.kind = l.kind; row.dataset.line = l.id;
+      const badge = document.createElement('span');
+      badge.className = 'badge' + (pw ? '' : ' ln-memo'); badge.textContent = pw ? 'PW' : L('メモ', 'Note');
+      const lab = document.createElement('input');
+      lab.className = 'field ln-label'; lab.value = l.label; lab.autocomplete = 'off';
+      lab.placeholder = pw ? L('名前（例：暗証番号）', 'Name (e.g. PIN)') : L('名前（例：問い合わせ先）', 'Name (e.g. contact)');
+      lab.setAttribute('aria-label', L('行の名前', 'Line name'));
+      lab.addEventListener('input', () => { l.label = lab.value; save(); });
+      const val = document.createElement('input');
+      val.className = 'field ln-text'; val.value = l.text; val.autocomplete = 'off'; val.spellcheck = false;
+      if (pw) val.type = 'password';
+      val.placeholder = pw ? L('パスワード（画面に表示されません）', 'Password (not shown on screen)') : L('メモ', 'Note');
+      val.setAttribute('aria-label', pw ? L('パスワードの行の中身', 'Password line value') : L('メモの行の中身', 'Note line value'));
+      val.addEventListener('input', () => { l.text = val.value; save(); });
+      const btns = document.createElement('span');
+      btns.className = 'ln-btns';
+      const up = iconBtn('↑', L('行を上へ', 'Move line up'), j === 0, () => moveLine(item, j, -1)); up.dataset.act = 'up';
+      const dn = iconBtn('↓', L('行を下へ', 'Move line down'), j === ls.length - 1, () => moveLine(item, j, 1)); dn.dataset.act = 'down';
+      const del = iconBtn('✕', L('この行を削除', 'Delete this line'), false, () => removeLine(item, j), true); del.dataset.act = 'del';
+      btns.append(up, dn, del);
+      row.append(badge, lab, val, btns);
+      box.appendChild(row);
+    });
+    return box;
+  }
+  function lineAddBtn(item, kind) {
+    const b = document.createElement('button');
+    b.className = 'ln-add'; b.dataset.kind = kind;
+    b.textContent = kind === 'pw' ? L('＋ パスワードの行', '+ Password line') : L('＋ メモの行', '+ Note line');
+    if ((item.lines || []).length >= MAX_LINES) { b.disabled = true; b.title = L(`行は ${MAX_LINES} までです`, `Up to ${MAX_LINES} lines`); }
+    b.addEventListener('click', () => addLine(item, kind));
+    return b;
+  }
+  const lineEl = (id, sel) => list.querySelector(`.ln-edit[data-line="${id}"] ${sel}`);
+  function addLine(item, kind) {
+    const ls = item.lines || (item.lines = []);
+    if (ls.length >= MAX_LINES) return;
+    const l = { id: uid(), kind, label: '', text: '' };
+    ls.push(l); save(); render();
+    lineEl(l.id, '.ln-label')?.focus();
+  }
+  function moveLine(item, j, d) {
+    const ls = item.lines || [], k = j + d;
+    if (k < 0 || k >= ls.length) return;
+    [ls[j], ls[k]] = [ls[k], ls[j]]; save(); render();
+    const b = lineEl(ls[k].id, `[data-act="${d < 0 ? 'up' : 'down'}"]`);
+    (b && !b.disabled ? b : lineEl(ls[k].id, '.ln-label'))?.focus();
+  }
+  function removeLine(item, j) {
+    const ls = item.lines || [];
+    ls.splice(j, 1);
+    if (!ls.length) delete item.lines;   // 行が無くなったら前の版と同じ形にもどす
+    save(); render();
   }
 
   function iconBtn(glyph, label, disabled, fn, danger) {
@@ -3006,7 +3151,7 @@
     return { version:4, kind:'book', name: book.name || 'snippet-book',
       sets: book.sets.map(s => ({
       name:s.name, items:s.items.map(o => ({
-        title:o.title, user:o.user||'', text:(o.secret&&!inc)?'':o.text, secret:o.secret,
+        title:o.title, user:o.user||'', text:(o.secret&&!inc)?'':o.text, secret:o.secret, ...linesOut(o, inc),   // V2.04.000〜 足した行も
       })),
     })) };
   }
@@ -3023,7 +3168,7 @@
       const set = activeSet();
       const safe=(set.name||'set').replace(/[^\w\-]+/g,'_');
       downloadJSON(`snippets-${safe}.json`, { version:4, kind:'set',
-        name:set.name, items:set.items.map(o=>({ title:o.title, user:o.user||'', text:(o.secret&&!inc)?'':o.text, secret:o.secret })) });
+        name:set.name, items:set.items.map(o=>({ title:o.title, user:o.user||'', text:(o.secret&&!inc)?'':o.text, secret:o.secret, ...linesOut(o, inc) })) });
       setStatus(L(`「${set.name}」を平文で書き出しました`, `Exported "${set.name}" as plain text`));
     }
   });
@@ -3526,7 +3671,7 @@
     // 毎回新しいランダムパスワードを強制生成
     const filePw = genPassphrase();
     const payload = { version:4, kind:'set', name:set.name,
-      items: set.items.map(o => ({ title:o.title, user:o.user||'', text:o.text, secret:o.secret })) };
+      items: set.items.map(o => ({ title:o.title, user:o.user||'', text:o.text, secret:o.secret, ...linesOut(o, true) })) };   // V2.04.000〜 足した行も
     const fname = `${sanitizeName(set.name)}-${safeFileBase().date}-shared.enc.json`;
     const ep = lockEpoch;
     const out = await makePwFile(filePw, payload, { mode:'own', set:set.name });
@@ -3651,7 +3796,7 @@
   function normalizeSet(s) {
     s = asObj(s);
     return { name: asText(s.name) || L('読み込み', 'Imported'), items: asList(s.items).map(asObj).map(o => ({
-      id:uid(), title:asText(o.title), text:asText(o.text), user:asText(o.user), secret:!!o.secret,
+      id:uid(), title:asText(o.title), text:asText(o.text), user:asText(o.user), secret:!!o.secret, ...normLines(o.lines),
     })) };
   }
   /* V2.00.004〜 読み込むファイルの上限。大きすぎると画面が重くなり、保存もできなくなるため */
@@ -3670,6 +3815,7 @@
   function checkLimits(sets) {
     const n = sets.reduce((a, s) => a + s.items.length, 0);
     if (sets.length > MAX_SETS || n > MAX_ITEMS) throw new Error(L(`セットは ${MAX_SETS}、カードは ${MAX_ITEMS} までです`, `Up to ${MAX_SETS} sets and ${MAX_ITEMS} cards`));
+    if (sets.some(s => s.items.some(o => (o.lines || []).length > MAX_LINES))) throw new Error(L(`1枚のカードの行は ${MAX_LINES} までです`, `Up to ${MAX_LINES} lines per card`));   // V2.04.000〜
   }
 
   /* ---------- mode ---------- */

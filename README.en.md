@@ -9,8 +9,8 @@
 A small tool for storing text you use often — commands, notes, IDs and passwords — and copying it with a single click (or tap on a phone).
 
 - Use it: **https://snippet.eiwa-up.jp/**
-- User guide (English): [docs/manual-en-V2.03.000.pdf](docs/manual-en-V2.03.000.pdf) — Japanese: [docs/manual-V2.03.000.pdf](docs/manual-V2.03.000.pdf)
-- Current version: **Version 2.04.000**
+- User guide (English): [docs/manual-en-V2.04.001.pdf](docs/manual-en-V2.04.001.pdf) — Japanese: [docs/manual-V2.04.001.pdf](docs/manual-V2.04.001.pdf)
+- Current version: **Version 2.04.001**
 - You can add note lines and password lines to a card, one line at a time (2.04.000+). Password lines are masked with ● and 👁 shows one for 3 seconds
 - On desktop Chrome and Edge the app backs up automatically to a folder you choose (2.03.000+). When there are changes that are not backed up yet, it asks for a backup before you go back from Edit to Copy
 
@@ -47,7 +47,8 @@ Snippet Book holds things as important as passwords, so **anyone should be able 
 - Imported files are fully checked before anything is added (5 MB, 200 sets, 10,000 cards at most), and every value is treated as plain text.
 - **Auto backup (2.03.000+)**: on desktop Chrome and Edge, every time you add or change something the app writes an encrypted backup to the folder you chose once (File System Access API; nothing is sent over the network and the CSP still has `connect-src 'none'`). It keeps one "latest" file and one file per day. Before overwriting, it reads the file back and checks it: if the contents became empty, dropped sharply, belong to another key, or cannot be read, it writes to a different name instead. It never deletes old backups.
 - **Backup check (2.03.000+)**: when there are changes that are not backed up, the app does not let you go back from Edit to Copy, or continue after opening the app, until you back up (it does not appear when the auto backup succeeded). The "not backed up" mark is stored in the same single write as the data, so it survives reloads and restarts. Only when the backup fails can you continue after a warning (so you never lose access to your passwords). In the key settings you can switch it to "banner only" (auto backup continues). The app also asks the browser not to evict its data (`navigator.storage.persist`).
-- **Added lines (2.04.000+)**: a card can have `lines` (note lines and password lines). They are inside the same encrypted data as everything else and are included in backups, auto backups and shared files. A password line's value is put into the page (DOM) only during the 3 seconds that 👁 shows it, the clipboard is cleared after copying it, and the filter does not search it. Cards without lines keep the old format. Pages running 2.03.000 or older drop the lines when they save, so reload any open tabs after an update.
+- **Added lines (2.04.000+)**: a card can have `lines` (note lines and password lines). They are inside the same encrypted data as everything else and are included in backups, auto backups and shared files. In Copy mode, a password line's value is put into the page (DOM) only during the 3 seconds that 👁 shows it, the clipboard is cleared after copying it, and the filter does not search it. Cards without lines keep the old format. Pages running 2.03.000 or older drop the lines when they save, so reload any open tabs after an update.
+- **Seeing the password while editing (2.04.001+)**: password fields in Edit mode start hidden as ●, and the 👁 at the right shows that field only. It always goes back to ● 30 seconds after you last typed, when you switch modes or sets, use a button outside the cards, move to another tab or app, or the app locks. While shown, the field opts out of the browser's spell check and form history.
 
 For details, see [docs/how-it-works.en.md](docs/how-it-works.en.md) (Japanese: [docs/how-it-works.md](docs/how-it-works.md)).
 
@@ -63,6 +64,7 @@ For details, see [docs/how-it-works.en.md](docs/how-it-works.en.md) (Japanese: [
 
 | Version | SHA-256 (snippet-book.html) |
 |---|---|
+| Version 2.04.001 | `57a3a6d07aa1df5f16e1f2bbb524ab8e1945524875734339ba0bd7161d53e4fe` |
 | Version 2.04.000 | `4708696bb200a2bde7b1f5262760f7f469aa513779f24995802c66b446c19cf7` |
 | Version 2.03.000 | `20f6030a4e4cfce0765069337f796a68ab354430880d8df07e93f908425928f4` |
 | Version 2.02.000 | `94b9f522820c557dd83a199b57bcf68922af768df8af2d925bcec20bab86df89` |
@@ -91,7 +93,7 @@ If the value matches the table, the app being served is the same as the one in t
 | `app/` | The exact files served by the site (HTML, icons, manifest, `fonts/`) and `SHA256SUMS` |
 | `deploy/snippet.conf` | The site's nginx configuration (security headers and CSP). verify checks that the live site's CSP matches it |
 | `tests/test-core.mjs` | Tests for the key handling (extracts the `/*<core>` … `/*</core>*/` part of the HTML and runs it) |
-| `tests/test-v2400.mjs`, `tests/i18n-check.mjs` | Tests for the added lines (old data opens unchanged, reading and writing lines, lines in backups and shared files, password lines masked and not searched, the 50-line limit), the auto backup (never overwriting in the risky cases, a failed write never breaks the previous file, read-back check) and the backup check (the "not backed up" mark, how you can continue, the switch, locking), the English screens (no Japanese text left without an English version, the same names and counts in both languages, language selection), the generated password strength, loading nothing from other sites, the CSP hash matching the HTML, import checks, auto-lock and clipboard, clearing the screen on lock, cancelling work interrupted by a lock, single-write storage, multi-tab safety, passkey list merging, tamper-evident backups and more |
+| `tests/test-v2401.mjs`, `tests/i18n-check.mjs` | Tests for showing the password while editing (hidden at first, when it must hide again), the added lines (old data opens unchanged, reading and writing lines, lines in backups and shared files, password lines masked and not searched, the 50-line limit), the auto backup (never overwriting in the risky cases, a failed write never breaks the previous file, read-back check) and the backup check (the "not backed up" mark, how you can continue, the switch, locking), the English screens (no Japanese text left without an English version, the same names and counts in both languages, language selection), the generated password strength, loading nothing from other sites, the CSP hash matching the HTML, import checks, auto-lock and clipboard, clearing the screen on lock, cancelling work interrupted by a lock, single-write storage, multi-tab safety, passkey list merging, tamper-evident backups and more |
 | `docs/` | User guides (PDF and source HTML, Japanese and English) and the technical description |
 | `.github/workflows/verify.yml` | Tests and the hourly comparison with the live site |
 
@@ -101,7 +103,7 @@ With Node.js 18 or later:
 
 ```bash
 node tests/test-core.mjs
-node tests/test-v2400.mjs app/snippet-book.html deploy/snippet.conf
+node tests/test-v2401.mjs app/snippet-book.html deploy/snippet.conf
 ```
 
 ## Reporting problems

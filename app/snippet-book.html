@@ -180,6 +180,14 @@
   .ln-edit .ln-label { flex:1 1 90px; font-size:10px; }
   .ln-edit .ln-text { flex:3 1 150px; font-family:var(--mono); font-size:11.5px; }
   .ln-edit .ln-btns { display:flex; gap:1px; flex:none; }
+  /* V2.04.001〜 編集のパスワードの欄の 👁（見る・かくすの切りかえ）。欄の右端の中に置き、メモの行と欄の幅をそろえる */
+  .pw-wrap { position:relative; display:flex; min-width:0; }
+  .pw-wrap .field { flex:1 1 auto; width:100%; min-width:0; padding-right:32px; }
+  .ln-edit .pw-wrap { flex:3 1 150px; }
+  .pw-eye { position:absolute; top:2px; right:2px; bottom:2px; width:27px; display:flex; align-items:center; justify-content:center; padding:0; font:inherit; font-size:12px; line-height:1; border:1px solid transparent; border-radius:2px; background:transparent; color:var(--ink-soft); cursor:pointer; }
+  .pw-eye:hover { border-color:var(--rule); }
+  .pw-eye:focus-visible { outline:2px solid var(--focus); }
+  .pw-eye[aria-pressed="true"] { background:var(--paper); border-color:var(--ink); }
   .ln-add { font:inherit; font-size:10px; padding:1px 7px; border:1px dashed var(--rule); border-radius:2px; background:transparent; color:var(--ink-soft); cursor:pointer; }
   .ln-add:hover { border-color:var(--ink); color:var(--ink); }
   .ln-add:focus-visible { outline:2px solid var(--focus); }
@@ -227,6 +235,9 @@
     .ln-add { font-size:13px; padding:7px 12px; }
     .ln-edit .ln-label { font-size:13px; flex:1 1 calc(100% - 48px); }   /* 1段目：印と名前・2段目：中身とボタン */
     .ln-edit .ln-text { font-size:14px; flex:1 1 60%; }
+    .ln-edit .pw-wrap { flex:1 1 60%; }   /* V2.04.001〜 */
+    .pw-wrap .field { padding-right:46px; min-height:36px; }
+    .pw-eye { width:40px; font-size:16px; }
     .snippet { font-size:14px; }
     .label { font-size:12px; }
     .btn { font-size:14px; padding:9px 14px; }
@@ -622,7 +633,7 @@
      ファイル本体を変更したら版番号を上げ、公式サイトの
      「バージョン ⇄ ハッシュ」対応表も更新すること。
      ========================================================= */
-  const APP_VERSION = 'V2.04.000';
+  const APP_VERSION = 'V2.04.001';
 
   /* =========================================================
      V2.02.000〜 表示の言葉（日本語 / English）
@@ -2347,6 +2358,7 @@
     $('pkList').innerHTML = ''; $('keysSub').textContent = '—'; $('keysErr').textContent = '';
     $('bkHistList').innerHTML = ''; $('openHistList').innerHTML = ''; $('checkBkOut').textContent = '';   // V2.00.010〜 履歴と確かめた結果
     $('printArea').innerHTML = ''; document.body.classList.remove('printing');
+    hideAllPw();   // V2.04.001〜 編集で見せていたパスワードを ● に戻し、予約も消す（次に開いたときは ● から）
     list.innerHTML = ''; setsEl.innerHTML = '';   // V2.04.000〜 足した行（メモの行・パスワードの行と、その編集欄）も #cards の中なので、ここで消える
     search.value = '';
     $('dataName').value = '';
@@ -2724,6 +2736,52 @@
     peekTimers[id] = setTimeout(() => { peeking.delete(id); render(); }, 3000);
   }
 
+  /* V2.04.001〜 編集のパスワードの欄（カードの PW と、パスワードの行）を、打っているあいだ見えるようにする切りかえ。
+     はじめは ●。👁 を押した欄だけを見せ、もう一度押すとかくす。
+     最後に打って（押して）から 30 秒・コピーへの切りかえ・セットの切りかえ・カードの外のボタンや欄・別のタブやアプリへ移る・ロックで、かならず ● に戻す。
+     見せているかどうかは、このページの中だけに持つ（端末にもファイルにも書かない） */
+  const SHOW_PW_MS = 30000;
+  const shownPw = new Map();   // カードか行の id → ● に戻す予約
+  function paintPw(id) {
+    const wrap = [...list.querySelectorAll('.pw-wrap')].find(w => w.dataset.pw === id);
+    if (!wrap) return;
+    const input = wrap.querySelector('input'), eye = wrap.querySelector('.pw-eye'), on = shownPw.has(id);
+    const had = document.activeElement === input, a = input.selectionStart, b = input.selectionEnd;
+    input.type = on ? 'text' : 'password';
+    if (had) {   // 打っている場所を変えない。先に並べ直し（offsetWidth）をさせないと、Chromium ではカーソルがいちばん前に飛び、続きの文字が頭に入る
+      void input.offsetWidth;
+      input.focus(); try { input.setSelectionRange(a, b); } catch {}
+    }
+    eye.setAttribute('aria-pressed', on);
+    eye.title = on ? L('パスワードをかくす', 'Hide password') : L('パスワードを見る', 'Show password');
+    eye.setAttribute('aria-label', eye.title);
+  }
+  function showPw(id) { clearTimeout(shownPw.get(id)); shownPw.set(id, setTimeout(() => hidePw(id), SHOW_PW_MS)); }
+  function hidePw(id) { if (!shownPw.has(id)) return; clearTimeout(shownPw.get(id)); shownPw.delete(id); paintPw(id); }
+  function hideAllPw() { [...shownPw.keys()].forEach(hidePw); }
+  function pwField(input, id) {
+    input.type = shownPw.has(id) ? 'text' : 'password';
+    input.autocomplete = 'off'; input.spellcheck = false;   // 見せているあいだも、つづりの確かめ（外へ送るブラウザーがある）や入力の履歴に渡さない
+    input.setAttribute('autocapitalize', 'off'); input.setAttribute('autocorrect', 'off');
+    input.addEventListener('input', () => { if (shownPw.has(id)) showPw(id); });   // 打っているあいだは、30 秒を数え直す
+    const wrap = document.createElement('div'); wrap.className = 'pw-wrap'; wrap.dataset.pw = id;
+    const eye = document.createElement('button');
+    eye.type = 'button'; eye.className = 'pw-eye'; eye.textContent = '👁';
+    eye.setAttribute('aria-pressed', shownPw.has(id));
+    eye.title = shownPw.has(id) ? L('パスワードをかくす', 'Hide password') : L('パスワードを見る', 'Show password');
+    eye.setAttribute('aria-label', eye.title);
+    eye.addEventListener('pointerdown', e => e.preventDefault()); eye.addEventListener('mousedown', e => e.preventDefault());   // 打っている欄から離れない（スマホのキーボードも閉じない）
+    eye.addEventListener('click', () => { if (shownPw.has(id)) hidePw(id); else { showPw(id); paintPw(id); } });
+    wrap.append(input, eye);
+    return wrap;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') hideAllPw(); });
+  window.addEventListener('pagehide', hideAllPw);
+  // カードの外のボタンや欄（鍵・バックアップ・書き出し・絞り込みなど）を使ったら、● に戻す
+  document.addEventListener('click', e => {
+    if (shownPw.size && e.target.closest && !list.contains(e.target) && e.target.closest('button, a, input, select, summary, label')) hideAllPw();
+  }, true);
+
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   /* =========================================================
@@ -2745,7 +2803,7 @@
       t.setAttribute('aria-selected', i === book.active);
       t.addEventListener('click', () => {
         if (mode === 'edit' && i === book.active) { renameSet(i); return; }
-        book.active = i; peeking.clear(); saveUi(); render();   // V2.03.000〜 タブの切りかえは中身の変更に数えない
+        book.active = i; peeking.clear(); hideAllPw(); saveUi(); render();   // V2.03.000〜 タブの切りかえは中身の変更に数えない
       });
       setsEl.appendChild(t);
     });
@@ -2856,11 +2914,11 @@
         const user = document.createElement('input');
         user.className='field user'; user.value=item.user||''; user.placeholder=L('ユーザー名・メールアドレスなど', 'User name, email address, etc.'); user.autocomplete='off';
         user.addEventListener('input', () => { item.user=user.value; save(); });
-        const pl = document.createElement('div'); pl.className='subfield-label'; pl.textContent=L('パスワード（画面に表示されません）', 'Password (not shown on screen)');
+        const pl = document.createElement('div'); pl.className='subfield-label'; pl.textContent=L('パスワード（ふだんは ● でかくします・👁 で見る）', 'Password (hidden as ●; 👁 shows it)');
         const pw = document.createElement('input');
-        pw.className='field text'; pw.type='password'; pw.value=item.text; pw.placeholder=L('パスワード', 'Password'); pw.autocomplete='off';
+        pw.className='field text'; pw.type='password'; pw.value=item.text; pw.placeholder=L('パスワード', 'Password'); pw.autocomplete='off'; pw.setAttribute('aria-label', L('パスワード', 'Password'));
         pw.addEventListener('input', () => { item.text=pw.value; save(); });
-        body.append(ul, user, pl, pw);
+        body.append(ul, user, pl, pwField(pw, item.id));   // V2.04.001〜 👁 つき
       } else {
         const text = document.createElement('textarea');
         text.className='field text'; text.value=item.text; text.placeholder=L('コピーしたいテキスト', 'Text to copy');
@@ -2876,7 +2934,7 @@
       const secWrap = document.createElement('label');
       const secBox = document.createElement('input');
       secBox.type='checkbox'; secBox.checked=item.secret;
-      secBox.addEventListener('change', () => { item.secret=secBox.checked; save(); render(); });
+      secBox.addEventListener('change', () => { hidePw(item.id); item.secret=secBox.checked; save(); render(); });
       secWrap.append(secBox, document.createTextNode(L('ID/パスワード（伏字・2行コピー）', 'ID/password (masked, copy two lines separately)')));
       opts.appendChild(secWrap);
       opts.append(lineAddBtn(item, 'memo'), lineAddBtn(item, 'pw'));   // V2.04.000〜
@@ -2933,7 +2991,7 @@
     }
     return box;
   }
-  // 足した行（編集）：名前と中身。パスワードの行の中身は伏字の欄（画面に出さない）
+  // 足した行（編集）：名前と中身。パスワードの行の中身は伏字の欄（V2.04.001〜 👁 を押したときだけ見える）
   function linesEdit(item) {
     const box = document.createElement('div');
     box.className = 'ln-box';
@@ -2952,7 +3010,7 @@
       const val = document.createElement('input');
       val.className = 'field ln-text'; val.value = l.text; val.autocomplete = 'off'; val.spellcheck = false;
       if (pw) val.type = 'password';
-      val.placeholder = pw ? L('パスワード（画面に表示されません）', 'Password (not shown on screen)') : L('メモ', 'Note');
+      val.placeholder = pw ? L('パスワード', 'Password') : L('メモ', 'Note');
       val.setAttribute('aria-label', pw ? L('パスワードの行の中身', 'Password line value') : L('メモの行の中身', 'Note line value'));
       val.addEventListener('input', () => { l.text = val.value; save(); });
       const btns = document.createElement('span');
@@ -2961,7 +3019,7 @@
       const dn = iconBtn('↓', L('行を下へ', 'Move line down'), j === ls.length - 1, () => moveLine(item, j, 1)); dn.dataset.act = 'down';
       const del = iconBtn('✕', L('この行を削除', 'Delete this line'), false, () => removeLine(item, j), true); del.dataset.act = 'del';
       btns.append(up, dn, del);
-      row.append(badge, lab, val, btns);
+      row.append(badge, lab, pw ? pwField(val, l.id) : val, btns);   // V2.04.001〜 パスワードの行は 👁 つき
       box.appendChild(row);
     });
     return box;
@@ -3623,6 +3681,7 @@
   }
   // 「コピー」を押したとき（決定 1）。保存待ちを先に書き、自動で書けるなら先に書く。まだなら関門
   async function requestCopyMode() {
+    hideAllPw();   // V2.04.001〜 保存待ち・関門の画面のうしろに、見せたまま残さない
     if (mode !== 'edit' || viewOnly) { setMode('copy'); return; }
     if (gateCloser || copyAsking) return;
     copyAsking = true;
@@ -3820,7 +3879,7 @@
 
   /* ---------- mode ---------- */
   function setMode(next) {
-    mode=next; peeking.clear();
+    mode=next; peeking.clear(); hideAllPw();   // V2.04.001〜 編集で見せていたパスワードも ● に戻す
     document.getElementById('app').classList.toggle('mode-copy', mode==='copy');
     document.getElementById('app').classList.toggle('mode-edit', mode==='edit');
     document.getElementById('modeCopy').setAttribute('aria-pressed', mode==='copy');

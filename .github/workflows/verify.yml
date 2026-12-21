@@ -24,8 +24,8 @@ jobs:
           node-version: 24
       - name: 鍵のしくみのテスト
         run: node tests/test-core.mjs
-      - name: 自動パスワード・外のサイトを読まない・CSP・自動バックアップと関門・1行ずつ足す行のテスト
-        run: node tests/test-v2400.mjs app/snippet-book.html deploy/snippet.conf
+      - name: 自動パスワード・外のサイトを読まない・CSP・自動バックアップと関門・1行ずつ足す行・編集でパスワードを見る切りかえのテスト
+        run: node tests/test-v2401.mjs app/snippet-book.html deploy/snippet.conf
       - name: リポジトリのファイルが SHA256SUMS と一致するか
         working-directory: app
         run: sha256sum -c SHA256SUMS

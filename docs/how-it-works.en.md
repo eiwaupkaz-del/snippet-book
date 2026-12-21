@@ -142,10 +142,16 @@ Backup file:
 - Card format: `{ id, title, text, user, secret, lines? }`. `lines` is `[{ id, kind, label, text }, …]`, where `kind` is `memo` (note line) or `pw` (password line). Cards without lines have no `lines` key (deleting the last line removes it, so the card returns to the old format).
 - Lines live inside the encrypted `data` (the outer format of the vault and of backup files is unchanged). The vault keeps each line's `id`; files (backups, auto backups, shared sets, plain exports) do not, and ids are regenerated on reading.
 - On reading, malformed lines are dropped and an unknown `kind` becomes `pw` (the hidden kind). Names and values are normalized to strings. A card can have up to 50 lines (also checked on import).
-- A password line's value is put into the DOM only during the 3 seconds that 👁 shows it (otherwise only ● is placed), the clipboard is cleared after the set time when it is copied, and the filter does not search it. Names and values are set with `textContent`.
+- In Copy mode, a password line's value is put into the DOM only during the 3 seconds that 👁 shows it (otherwise only ● is placed), the clipboard is cleared after the set time when it is copied, and the filter does not search it. Names and values are set with `textContent`.
 - Typing, adding, moving and deleting lines go through the normal save (data and keys in a single write). Lines are inside the card list, so `wipeScreen` removes them on lock.
 - When exporting as plain text without passwords, password line values are left empty.
 - Versions 2.03.000 and older do not know `lines`, so saving in such a page drops the lines (and rewrites that day's auto backup files). Earlier auto backup files and manual backups still have them.
+
+## Seeing the password while editing (2.04.001+)
+
+- Password fields in Edit mode (the card's password and password lines) are rendered with `type=password`; pressing the 👁 at the right switches only that field to `type=text`, and pressing it again switches it back. Which fields are shown is kept in memory only (`shownPw`), never on the device or in files.
+- Fields always go back (`hideAllPw`) 30 seconds after the last input, on switching to Copy mode (before the backup check or the wait for saving appears), on switching sets, on using a button or field outside the cards, when the page is hidden (`visibilitychange`), on `pagehide`, and in `wipeScreen` on lock.
+- To keep a shown value from leaving the page, the fields set `spellcheck=false`, `autocomplete=off`, `autocorrect=off` and `autocapitalize=off`.
 
 ## Screen language (2.02.000+)
 
@@ -158,7 +164,7 @@ Backup file:
 
 - Served from `https://snippet.eiwa-up.jp/`. The nginx configuration is [`deploy/snippet.conf`](../deploy/snippet.conf).
 - The CSP is `default-src 'none'`, `script-src 'sha256-…'` (the hash of the single inline script), `style-src 'unsafe-inline'`, `font-src 'self'`, `img-src 'self' data:`, `connect-src 'none'`, `frame-ancestors 'none'`, and so on.
-  - Whenever the script changes, the CSP hash is updated too (`tests/test-v2400.mjs` checks that they match).
+  - Whenever the script changes, the CSP hash is updated too (`tests/test-v2401.mjs` checks that they match).
   - Inline styles are allowed (used for the look of on-screen elements).
 - Since 2.00.003 the font (IBM Plex Mono) is also served from the same site (`fonts/`). Nothing is loaded from other sites. Japanese text uses the fonts installed on the device.
 - A CSP does not stop following links or navigating away. Because "no traffic at all" cannot be claimed, we say "there is no mechanism that sends your entries out".
